@@ -162,12 +162,12 @@ class StaffAccessTests(TestCase):
     def test_defaults_and_privilege_changes_apply_to_open_sessions(self):
         self.client.force_login(self.admin)
         for role, expected in (
-            ("manager", {"review", "export", "archives"}),
+            ("manager", {"review", "export", "archives", "publish", "shows", "eligible", "incoming"}),
             ("director", {"incoming", "export", "archives"}),
         ):
             page = self.client.get(self.accounts + "?role=" + role)
             self.assertEqual(set(page.context["form"]["privileges"].value()), expected)
-        user = self.create("manager", ["export", "presenters"])
+        user = self.create("admin", ["export", "presenters"])
         self.assertContains(self.client.get(self.accounts), "Presenter")
         user.staff_access.privileges = []
         user.staff_access.save()
@@ -195,7 +195,7 @@ class StaffAccessTests(TestCase):
         other_show = ChartShow.objects.get(station=self.station.pk, code="GP20")
         user = self.create(
             "manager",
-            ["shows", "presenters"],
+            ["shows"],
             selected_shows_only="true",
             shows=[self.show.pk],
             role_description="Weekend producer",
@@ -251,3 +251,28 @@ class StaffAccessTests(TestCase):
         self.assertFalse(
             get_user_model().objects.filter(username="wrong-scope").exists()
         )
+
+    def test_manager_lands_at_one_station_and_music_studio_uses_current_grant(self):
+        user = self.create("manager", ["eligible", "shows", "incoming"], selected_shows_only="on", shows=[self.show.pk])
+        page = self.client.get("/", follow=True)
+        self.assertEqual(page.context["selected_station"], self.station)
+        self.assertContains(page, self.show.name)
+        self.assertNotContains(page, 'id="report-station"')
+        self.assertNotContains(page, "ADMINISTRATION")
+        self.assertContains(self.client.get(self.home + f"?show={self.show.pk}"), "Eligible songs")
+        self.assertContains(self.client.get(f"/?manager_show={self.show.pk}&section=catalogue"), 'data-page="catalogue"')
+        headers = {"X-AirVote-Show": str(self.show.pk)}
+        self.assertEqual(self.client.get("/api/workspace/songs?status=verified", headers=headers).status_code, 200)
+        response = self.client.get("/api/workspace/eligibility", headers=headers)
+        self.assertEqual(response.json()["chart_show_id"], self.show.pk)
+        self.assertTrue(response.json()["can_prepare"])
+        rejected = self.client.get("/api/workspace/eligibility", {"show_id": self.other.pk}, headers=headers)
+        self.assertEqual(rejected.status_code, 400)
+        self.assertEqual(self.client.get("/api/workspace/shows", headers={"X-AirVote-Show": str(self.other.pk)}).status_code, 404)
+        self.assertEqual(self.client.post("/api/workspace/eligibility/review", {}, headers=headers).status_code, 403)
+        user.staff_access.privileges = ["presenters", "staff"]
+        user.staff_access.save()
+        self.assertEqual(self.client.get(self.accounts).status_code, 403)
+        self.assertEqual(self.client.post("/api/workspace/eligibility/create", {}, headers=headers).status_code, 403)
+        user.staff_access.stations.add("national_fm")
+        self.assertEqual(self.client.get(self.home + f"?show={self.show.pk}").status_code, 404)

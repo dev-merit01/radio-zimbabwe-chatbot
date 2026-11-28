@@ -235,13 +235,31 @@ const assert = require("node:assert/strict");
     assert.ok(await submissions.locator('td.submission-result[data-label="Result"]').count() > 0);
     assert.equal(await submissions.locator(".table-wrap--cards").count(), 1);
   }
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   await page.context().setOffline(true);
+  await page.getByRole("dialog", { name: "Connection interrupted" }).waitFor();
   await page.locator("#offline-banner").waitFor({ state: "visible" });
   await page.context().setOffline(false);
   await page
     .locator("#connection")
     .getByText("Connected", { exact: true })
     .waitFor();
+  await page.locator(".av-recovery-dialog").waitFor({state: "hidden"});
+  // Exercise a cold navigation using only the public recovery assets.
+  const offlinePage = await page.context().newPage();
+  await page.context().setOffline(true);
+  await offlinePage.goto(new URL("/accounts/login/", page.url()).href);
+  await offlinePage.getByRole("heading", {name: "Connection interrupted"}).waitFor();
+  await offlinePage.getByRole("button", {name: "Retry connection"}).click();
+  await offlinePage.getByRole("status").filter({hasText:"Still unable to connect"}).waitFor();
+  const paths = await offlinePage.evaluate(async () =>
+    (await (await caches.open("airvote-recovery-v1")).keys()).map(req => new URL(req.url).pathname).sort());
+  assert.deepEqual(paths, ["/airvote-offline/", "/static/images/airvote/app-icon.png", "/static/workspace/connection.css", "/static/workspace/connection.js"]);
+  await page.context().setOffline(false);
+  await offlinePage.waitForURL(url => url.pathname === "/");
+  await offlinePage.close();
+  await page.bringToFront();
   // Mobile must be usable at real Android WebView viewport sizes.
   for (const width of [320, 360, 390, 430, 700]) {
     await page.setViewportSize({ width, height: 640 });

@@ -22,11 +22,14 @@
     try {
       const response = await fetch(location.href, {headers: {"X-AirVote-Fragment": "report"}, cache: "no-store"});
       if (response.redirected || response.status === 403) { location.reload(); return; }
-      if (!response.ok) return;
+      if (!response.ok) {
+        if (response.status >= 500) window.dispatchEvent(new Event("airvote-connection-failure"));
+        return;
+      }
       const content = new DOMParser().parseFromString(await response.text(), "text/html");
       const next = content.getElementById("report-body");
       if (next && !body.contains(document.activeElement)) body.replaceWith(next);
-    } catch { /* Keep the last successful update time visible while disconnected. */ }
+    } catch { window.dispatchEvent(new Event("airvote-connection-failure")); }
     finally { pending = false; }
   }, 30000);
 })();

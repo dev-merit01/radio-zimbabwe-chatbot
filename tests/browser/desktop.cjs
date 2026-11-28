@@ -106,7 +106,7 @@ const path = require("node:path");
       { server_url: "https://airvote.up.railway.app/", warning: "Saved settings are damaged." },
       '<img src=x onerror="window.injected=true">',
     );
-    await damaged.locator("#status.error").filter({ hasText: "<img" }).waitFor();
+    await damaged.locator("#status.error").filter({ hasText: "Your station is unavailable" }).waitFor();
     assert.equal(await damaged.locator("#status img").count(), 0);
     assert.equal(await damaged.evaluate(() => window.injected), undefined);
     await damaged.getByRole("button", { name: "Connection settings" }).click();

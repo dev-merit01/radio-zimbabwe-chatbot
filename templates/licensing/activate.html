@@ -1,7 +1,7 @@
 {% load static %}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Activate a licence | AirVote</title>
-<link rel="stylesheet" href="{% static 'workspace/studio.css' %}"></head>
+<link rel="stylesheet" href="{% static 'workspace/studio.css' %}">{% include "connection_assets.html" %}</head>
 <body class="studio-auth"><main class="welcome-entry"><section class="entry-panel">
 <p class="studio-kicker">AIRVOTE | KUIPER DATA LABS</p>
 <h1>Activate company licence</h1>
@@ -16,4 +16,4 @@
 <button type="submit">Activate licence</button>
 </form>
 <p><a href="https://www.kuiperdatalabs.co.zw" rel="noopener">Kuiper Data Labs</a></p>
-</section></main></body></html>
+</section></main><dialog class="av-recovery-dialog" aria-labelledby="av-recovery-title">{% include "connection_panel.html" %}</dialog></body></html>

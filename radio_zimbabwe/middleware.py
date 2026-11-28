@@ -13,7 +13,7 @@ class WorkspaceSecurityMiddleware:
 
             return redirect("/accounts/login/?next=/admin/")
         private = not request.path.startswith(("/webhook/", "/static/"))
-        if private and request.user.is_authenticated and not request.user.is_superuser:
+        if private and request.path not in {"/airvote-sw.js", "/airvote-offline/"} and request.user.is_authenticated and not request.user.is_superuser:
             from apps.accounts.models import station_exists
 
             profile = getattr(request.user, "profile", None)
@@ -22,6 +22,11 @@ class WorkspaceSecurityMiddleware:
             scoped_staff = grant and grant.role != Role.PRESENTER
             if scoped_staff:
                 from django.shortcuts import redirect
+                if grant.role == Role.MANAGER and (request.GET.get("manager_show") or request.headers.get("X-AirVote-Show")):
+                    from apps.accounts.manager_workspace import manager_music_response
+                    result = manager_music_response(request, self.get_response)
+                    if result is not None:
+                        return self.secure_response(request, result, private)
                 if request.path_info == "/":
                     return redirect("accounts:staff_home")
                 if request.path_info not in {
@@ -39,6 +44,10 @@ class WorkspaceSecurityMiddleware:
                     "Ask an administrator to assign your station."
                 )
         response = self.get_response(request)
+        return self.secure_response(request, response, private)
+
+    @staticmethod
+    def secure_response(request, response, private):
         if private:
             response["Cache-Control"] = "no-store, private"
             response["Referrer-Policy"] = "same-origin"

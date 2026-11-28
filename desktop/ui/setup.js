@@ -61,7 +61,7 @@
       // remains hidden. The operator never has to enter a backend URL.
     } catch (error) {
       show("offline");
-      message(String(error || "Could not connect. Please try again."), true);
+      message("Your station is unavailable. You can retry here.", true);
       await reveal();
     } finally {
       busy = false;
@@ -100,7 +100,7 @@
       }
     } catch (error) {
       show("offline");
-      message(String(error || "AirVote could not load its connection settings."), true);
+      message("AirVote could not load its connection settings.", true);
       await reveal();
     }
   }

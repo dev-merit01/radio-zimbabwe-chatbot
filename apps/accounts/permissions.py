@@ -32,6 +32,8 @@ def request_presenter_show(request):
     from .staff_policy import access_for, Role
     grant = access_for(user)
     if grant:
+        if grant.role == Role.MANAGER:
+            return getattr(request, "manager_workspace_show", None)
         if grant.role != Role.PRESENTER:
             return None
         show = presenter_show(user)
