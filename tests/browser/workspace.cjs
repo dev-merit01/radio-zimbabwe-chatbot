@@ -246,20 +246,42 @@ const assert = require("node:assert/strict");
     .getByText("Connected", { exact: true })
     .waitFor();
   await page.locator(".av-recovery-dialog").waitFor({state: "hidden"});
-  // Exercise a cold navigation using only the public recovery assets.
-  const offlinePage = await page.context().newPage();
-  await page.context().setOffline(true);
-  await offlinePage.goto(new URL("/accounts/login/", page.url()).href);
-  await offlinePage.getByRole("heading", {name: "Connection interrupted"}).waitFor();
-  await offlinePage.getByRole("button", {name: "Retry connection"}).click();
-  await offlinePage.getByRole("status").filter({hasText:"Still unable to connect"}).waitFor();
-  const paths = await offlinePage.evaluate(async () =>
-    (await (await caches.open("airvote-recovery-v1")).keys()).map(req => new URL(req.url).pathname).sort());
-  assert.deepEqual(paths, ["/airvote-offline/", "/static/images/airvote/app-icon.png", "/static/workspace/connection.css", "/static/workspace/connection.js"]);
-  await page.context().setOffline(false);
-  await offlinePage.waitForURL(url => url.pathname === "/");
-  await offlinePage.close();
-  await page.bringToFront();
+  // Simulate an unreachable origin for the worker as well as the page.
+  const http = require("node:http");
+  const upstream = new URL(page.url()).origin;
+  let reachable = true;
+  const gateway = http.createServer((request, response) => {
+    if (!reachable) return request.socket.destroy();
+    const forwarded = http.request(new URL(request.url, upstream), {method: request.method}, result => {
+      response.writeHead(result.statusCode, result.headers);
+      result.pipe(response);
+    });
+    forwarded.on("error", () => response.destroy());
+    request.pipe(forwarded);
+  });
+  await new Promise(resolve => gateway.listen(0, "127.0.0.1", resolve));
+  const offlineContext = await browser.newContext({viewport: {width: 360, height: 740}});
+  try {
+    const recovery = await offlineContext.newPage();
+    const origin = "http://127.0.0.1:" + gateway.address().port;
+    await recovery.goto(origin + "/accounts/login/");
+    await recovery.waitForFunction(() => !!navigator.serviceWorker.controller);
+    reachable = false;
+    await recovery.goto(origin + "/accounts/staff/");
+    await recovery.getByRole("heading", {name: "Connection interrupted"}).waitFor();
+    await recovery.getByRole("button", {name: "Retry connection"}).click();
+    await recovery.getByRole("status").filter({hasText:"Still unable to connect"}).waitFor();
+    const paths = await recovery.evaluate(async () =>
+      (await (await caches.open("airvote-recovery-v1")).keys()).map(req => new URL(req.url).pathname).sort());
+    assert.deepEqual(paths, ["/airvote-offline/", "/static/images/airvote/app-icon.png", "/static/workspace/connection.css", "/static/workspace/connection.js"]);
+    reachable = true;
+    await recovery.getByRole("button", {name: "Retry connection"}).click();
+    await recovery.getByRole("button", {name:"Sign in", exact:true}).waitFor();
+  } finally {
+    await offlineContext.close();
+    gateway.closeAllConnections();
+    await new Promise(resolve => gateway.close(resolve));
+  }
   // Mobile must be usable at real Android WebView viewport sizes.
   for (const width of [320, 360, 390, 430, 700]) {
     await page.setViewportSize({ width, height: 640 });
