@@ -245,6 +245,8 @@ def dashboard_context(request, stations, shows, show, can_view_feed):
     now = timezone.localtime(timezone.now(), HARARE)
     period = "week" if request.GET.get("period") == "week" else "today"
     first = now.date() - timedelta(days=6 if period == "week" else 0)
+    grant = access_for(request.user)
+    manager = bool(grant and grant.role == grant.Role.MANAGER and not request.user.is_superuser)
     station = None
     if request.GET.get("station"):
         station = get_object_or_404(stations, pk=request.GET["station"])
@@ -252,6 +254,8 @@ def dashboard_context(request, stations, shows, show, can_view_feed):
             raise Http404
     elif show:
         station = get_object_or_404(stations, pk=show.station)
+    elif manager:
+        station = stations.first()
     archived = request.GET.get("archived") == "1" or bool(show and show.is_archived)
     options = shows if archived else shows.filter(is_archived=False)
     if station:
@@ -261,7 +265,6 @@ def dashboard_context(request, stations, shows, show, can_view_feed):
     station_list = list(stations.order_by("name"))
     station_names = {item.pk: item.name for item in station_list}
     unrouted_stations = []
-    grant = access_for(request.user)
     if not show and (request.user.is_superuser or not grant.selected_shows_only):
         unrouted_stations = [station.pk] if station else list(station_names)
     sources, counted = report_sources(
@@ -339,6 +342,7 @@ def dashboard_context(request, stations, shows, show, can_view_feed):
         )
     return dict(
         report=True,
+        station_manager=manager,
         report_station_logo=directory[0].logo if station else "",
         report_station_logo_fallback=directory[0].logo_fallback if station else "",
         updated=now,

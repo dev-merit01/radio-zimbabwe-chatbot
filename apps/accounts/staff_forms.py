@@ -71,8 +71,9 @@ class StaffAccountForm(forms.Form):
             and (
                 key in ("eligible", "export", "archives")
                 if role == Role.PRESENTER
-                else key != "eligible"
+                else role == Role.MANAGER or key != "eligible"
             )
+            and (role != Role.MANAGER or key not in {"presenters", "staff"})
             and (key != "staff" or role == Role.ADMIN)
         ]
         self.fields["privileges"].choices = choices

@@ -1,0 +1,31 @@
+body.av-recovery-page {
+  margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center;
+  padding: 18px; box-sizing: border-box; background: #0c233c;
+}
+dialog.av-recovery-dialog {
+  box-sizing: border-box; border: 0; border-radius: 22px; padding: 0; margin: auto;
+  width: min(420px, calc(100% - 32px)); max-height: calc(100dvh - 32px);
+  overflow: auto; background: #122e4a; box-shadow: 0 18px 60px #05172f45;
+}
+dialog.av-recovery-dialog:not([open]) { display: none; }
+dialog.av-recovery-dialog::backdrop { background: #081a2ecc; }
+.av-recovery-card {
+  box-sizing: border-box; width: 100%; max-width: 420px; border-radius: 22px;
+  padding: clamp(24px, 5vw, 40px); font: 16px/1.5 system-ui,sans-serif;
+  color: #f5f9ff; background: linear-gradient(150deg, #163d61, #102941 70%);
+  text-align: left;
+}
+.av-recovery-card .av-recovery-brand { display: flex; align-items: center; gap: 10px; font-weight: 750; font-size: 22px; }
+.av-recovery-brand img { border-radius: 10px; }
+.av-signal { height: 32px; display: flex; gap: 5px; align-items: end; margin: 30px 0 14px; }
+.av-signal i { width: 8px; background: #56d7cd; border-radius: 3px; }
+.av-signal i:nth-child(1) { height: 9px; } .av-signal i:nth-child(2) { height: 16px; }
+.av-signal i:nth-child(3) { height: 23px; background: #628096; }
+.av-signal i:nth-child(4) { height: 30px; background: #628096; }
+.av-recovery-card h2 { margin: 0; font-size: clamp(25px, 6vw, 32px); color: #fff; line-height: 1.16; }
+.av-recovery-card p { margin: 12px 0 20px; color: #d6e4ef; font-size: 16px; line-height: 1.55; }
+.av-recovery-card .av-retry { padding: 12px 18px; min-height: 46px; border: 0; border-radius: 10px; color: #0c243a; background: #7ee8df; font: inherit; font-weight: 700; cursor: pointer; }
+.av-recovery-card .av-retry:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+.av-recovery-card .av-retry:disabled { opacity: .7; }
+.av-recovery-card .av-retry-status { font-size: 14px; margin-bottom: 0; }
+.av-recovery-card .av-retry-status:empty { display: none; }

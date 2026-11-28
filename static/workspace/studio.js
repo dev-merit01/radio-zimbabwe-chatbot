@@ -56,7 +56,10 @@
     intelligence: "AI matching intelligence",
   };
   async function api(path, data, signal) {
+    const headers = {};
+    if (document.body.dataset.managerShow) headers["X-AirVote-Show"] = document.body.dataset.managerShow;
     const response = await fetch("/api/" + path, {
+      headers,
       credentials: "same-origin",
       signal: signal
         ? AbortSignal.any([signal, AbortSignal.timeout(15000)])
@@ -65,6 +68,7 @@
         ? {
             method: "POST",
             headers: {
+              ...headers,
               "Content-Type": "application/json",
               "X-CSRFToken": $("csrf-token").value,
             },
@@ -197,6 +201,7 @@
     });
   }
   function status(ok) {
+    if (!ok) window.dispatchEvent(new Event("airvote-connection-failure"));
     if (document.body.hasAttribute("data-server-workspace")) return;
     online = ok;
     $("connection").classList.toggle("offline", !ok);
@@ -1982,7 +1987,8 @@
   });
   window.addEventListener("online", render);
   window.addEventListener("offline", () => status(false));
-  const initialSection = new URLSearchParams(location.search).get("section");
+  const requestedSection = new URLSearchParams(location.search).get("section");
+  const initialSection = document.body.dataset.managerShow && requestedSection !== "catalogue" ? "eligibility" : requestedSection;
   if (!document.body.hasAttribute("data-server-workspace") && initialSection &&
       (Object.hasOwn(titles, initialSection) && [...document.querySelectorAll(".nav-item[data-page]")].some(item => item.dataset.page === initialSection)
        || (adminSections.includes(initialSection) || initialSection === "presenters") && document.querySelector(".nav-item[data-page=administration]"))) {

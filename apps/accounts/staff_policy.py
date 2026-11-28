@@ -17,7 +17,7 @@ PRIVILEGES = {
 }
 DEFAULTS = {
     Role.PRESENTER: ("eligible", "export", "archives"),
-    Role.MANAGER: ("export", "review", "archives"),
+    Role.MANAGER: ("incoming", "archives", "eligible", "export", "review", "publish", "shows"),
     Role.DIRECTOR: ("incoming", "export", "archives"),
     Role.ADMIN: tuple(key for key in PRIVILEGES if key != "eligible"),
 }
@@ -42,6 +42,8 @@ def stations_for(user):
             or (grant.role == Role.ADMIN and grant.network_access)
         )
     ):
+        if grant and grant.role == Role.MANAGER and grant.stations.count() != 1:
+            return stations.none()
         stations = stations.filter(staffaccess=grant) if grant else stations.none()
     if (
         settings.AIRVOTE_COMPANY_LICENSING_ENFORCED
@@ -62,6 +64,8 @@ def stations_for(user):
 def grantable_roles(user):
     if user.is_superuser:
         return list(Role.values)
+    if access_for(user) and access_for(user).role == Role.MANAGER:
+        return []
     roles = []
     if permitted(user, "presenters"):
         roles.append(Role.PRESENTER)
