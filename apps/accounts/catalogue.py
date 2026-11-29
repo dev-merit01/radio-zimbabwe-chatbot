@@ -32,7 +32,7 @@ def catalogue_action(request, context):
         if action == "manual_song":
             entry = song_names(request.POST.get("artist"), request.POST.get("title"))
             added = add_verified(station.pk, request.user, [entry], source="manual")
-            message = "Song added and verified." if added else "This song is already in the station catalogue."
+            message = "Song added and verified." if added else "This song is already in the shared catalogue."
         elif action == "preview_songs":
             workbook = request.FILES.get("workbook")
             rows = excel_rows(workbook)

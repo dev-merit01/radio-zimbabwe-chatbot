@@ -133,18 +133,19 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         from django.db import transaction
+        from apps.voting.shared_catalogue import available_songs, lock_catalogue
         from apps.voting.pipeline import lock_station
         from apps.voting.models import ReviewAudit
 
         station = options["station"]
         count = 0
         with transaction.atomic():
+            lock_catalogue(station)
             lock_station(station)
+            catalogue = available_songs(station)
             for artist, title in KNOWN_SONGS:
                 name = f"{artist} - {title}"
-                if not CleanedSong.objects.filter(
-                    station=station, canonical_name__iexact=name
-                ).exists():
+                if not catalogue.filter(canonical_name__iexact=name).exists():
                     CleanedSong.objects.create(
                         station=station,
                         artist=artist,

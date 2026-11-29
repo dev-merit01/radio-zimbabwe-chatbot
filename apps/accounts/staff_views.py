@@ -315,11 +315,7 @@ def section_records(request, scope, tab):
         stations = scope["station_options"]
         if scope["selected_station"]:
             stations = stations.filter(pk=scope["selected_station"].pk)
-        grant = access_for(request.user)
-        restrict_shows = scope["show"] or (grant and grant.selected_shows_only)
-        records = scoped_catalogue(
-            stations.values("pk"), shows if restrict_shows else None
-        )
+        records = scoped_catalogue(stations.values_list("pk", flat=True))
         records = records.filter(
             canonical_name__icontains=request.GET.get("q", "")[:100]
         ).order_by("artist", "title", "pk")

@@ -1,10 +1,10 @@
 """Resolve the current station, programme and navigation from the staff grant."""
 
-from django.db.models import Exists, F, OuterRef, Q
+from django.db.models import F
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 
-from apps.voting.models import CleanedSong, RawVote, SuspectedSpamVote
+from apps.voting.models import SuspectedSpamVote
 from .context_processors import local_station_logo
 from .staff_policy import Role, access_for, permitted, shows_for, stations_for
 
@@ -84,23 +84,13 @@ def workspace_scope(request):
     }
 
 
-def scoped_catalogue(stations, shows=None):
-    songs = CleanedSong.objects.filter(status="verified", station__in=stations)
-    if shows is None:
-        return songs
-    votes = RawVote.objects.filter(
-        chart_show__in=shows,
-        station=OuterRef("station"),
-        match_key=OuterRef("match_keys__match_key"),
-    )
-    return songs.filter(
-        Q(
-            candidate_editions__edition__chart_show__in=shows,
-            candidate_editions__edition__station=F("station"),
-        )
-        | Q(
-            chart_entries__chart__chart_show__in=shows,
-            chart_entries__chart__station=F("station"),
-        )
-        | Exists(votes)
-    ).distinct()
+def scoped_catalogue(stations):
+    from apps.voting.shared_catalogue import directory_for, catalogue_stations
+    from apps.licensing.models import CompanyStation
+
+    selected = list(stations)
+    if len(selected) == 1:
+        return directory_for(catalogue_stations(selected[0]), preferred=selected[0])
+    owners = CompanyStation.objects.filter(station_slug__in=selected).values("company_id")
+    peers = CompanyStation.objects.filter(company_id__in=owners).values_list("station_slug", flat=True)
+    return directory_for(set(selected).union(peers))

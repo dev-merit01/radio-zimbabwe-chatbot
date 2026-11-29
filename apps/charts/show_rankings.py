@@ -3,6 +3,7 @@ from collections import Counter
 
 from django.db.models import Count, OuterRef, Q, Subquery
 
+from apps.voting.shared_catalogue import catalogue_stations
 from apps.voting.models import (
     CleanedSong, EditionCandidate, EligibleEdition, MatchKeyMapping, RawVote,
 )
@@ -20,6 +21,7 @@ def counts_for_show(show, start, end, *, closed_at=None):
         return dict(
             CleanedSongTally.objects.filter(
                 station=show.station, date__range=(start, end),
+                cleaned_song__station__in=catalogue_stations(show.station),
                 cleaned_song__status="verified",
             ).values("cleaned_song_id").annotate(n=Sum("count"))
             .values_list("cleaned_song_id", "n")
@@ -40,7 +42,7 @@ def counts_for_show(show, start, end, *, closed_at=None):
         ).values("song_id")
     mapping = MatchKeyMapping.objects.filter(
         station=show.station, match_key=OuterRef("match_key"),
-        cleaned_song__station=show.station,
+        cleaned_song__station__in=catalogue_stations(show.station),
         cleaned_song__status="verified",
     ).order_by()
     votes = RawVote.objects.filter(
@@ -75,7 +77,7 @@ def ranked_songs(show, start, end, limit=50, *, counts=None):
     if counts is None:
         counts = counts_for_show(show, start, end)
     songs = CleanedSong.objects.filter(
-        pk__in=counts.keys(), station=show.station, status="verified"
+        pk__in=counts.keys(), station__in=catalogue_stations(show.station), status="verified"
     )
     return sorted(
         ((song, counts[song.pk]) for song in songs if counts.get(song.pk)),

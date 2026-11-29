@@ -7,12 +7,14 @@ recording variants require review. No catalogue mutation or external I/O here.
 import heapq
 import re
 import unicodedata
+from django.db.models import F
 from collections import defaultdict
 from difflib import SequenceMatcher
 
 from django.conf import settings
 
-from .models import CleanedSong, SongAlias
+from apps.voting.shared_catalogue import verified_songs
+from .models import SongAlias
 
 
 def normalise(value):
@@ -237,7 +239,8 @@ def ranked_candidates(station, artist, title, limit=16, *, exhaustive=False):
     # never become catalogue evidence. Colliding aliases stay competing entries.
     aliases_by_song = defaultdict(lambda: defaultdict(set))
     for row in SongAlias.objects.filter(
-        station=station, is_approved=True, song__station=station,
+        is_approved=True, song_id__in=verified_songs(station).values("pk"),
+        station=F("song__station"),
         song__status="verified",
     ).values("song_id", "kind", "normalised").iterator(chunk_size=500):
         aliases_by_song[row["song_id"]][row["kind"]].add(row["normalised"])
@@ -329,9 +332,7 @@ def ranked_candidates(station, artist, title, limit=16, *, exhaustive=False):
                 artist_score, title_score, song,
             )
 
-    all_songs = CleanedSong.objects.filter(
-        station=station, status="verified",
-    ).only("id", "artist", "title", "canonical_name")
+    all_songs = verified_songs(station).only("id", "artist", "title", "canonical_name")
     filtered = False
     if exhaustive:
         searched = all_songs

@@ -592,8 +592,8 @@ class CleanedSong(models.Model):
     Canonical song entry after cleaning/verification.
     Multiple raw match_keys can map to one CleanedSong.
 
-    Authoritative station-owned catalogue. Names and verification are independent
-    for each station. Legacy SongCatalog/StationSong tables are not used by AirVote.
+    The station records provenance. Verified recordings are shared within the
+    broadcaster, while pending and rejected entries are reviewed locally. Legacy SongCatalog/StationSong tables are not used by AirVote.
     """
 
     STATUS_CHOICES = (

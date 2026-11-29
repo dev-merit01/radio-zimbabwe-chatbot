@@ -4,6 +4,7 @@ import unicodedata
 from django.db import transaction
 from django.utils import timezone
 from django.core.cache import cache
+from apps.voting.shared_catalogue import catalogue_stations, verified_songs
 from .models import (
     User,
     RawVote,
@@ -326,7 +327,7 @@ class VotingService:
         if chart_show.station != self.station:
             raise ValueError("Chart show does not belong to this station.")
         from django.db.models import F
-        from .models import VoteJob, CleanedSong
+        from .models import VoteJob
 
         text = (text or "").strip()
         if not text or text.lower() in {"/start", "start"}:
@@ -343,8 +344,8 @@ class VotingService:
         # Title-only votes are resolved only when there is exactly one verified candidate.
         if artist_raw is None:
             songs = list(
-                CleanedSong.objects.filter(
-                    station=self.station, status="verified", title__iexact=song_raw
+                verified_songs(self.station).filter(
+                    title__iexact=song_raw
                 )[:2]
             )
             artist_raw = songs[0].artist if len(songs) == 1 else "Unknown Artist"
@@ -449,10 +450,10 @@ class VotingService:
         vote; reviewer mappings take precedence over exact catalogue lookup.
         """
         from django.db.models import Q
-        from .models import CleanedSong, MatchKeyMapping
+        from .models import MatchKeyMapping
 
         mappings = MatchKeyMapping.objects.filter(
-            station=self.station, cleaned_song__station=self.station
+            station=self.station, cleaned_song__station__in=catalogue_stations(self.station)
         )
         mapping = (
             mappings.select_related("cleaned_song").filter(match_key=match_key).first()
@@ -460,9 +461,7 @@ class VotingService:
         song = mapping.cleaned_song if mapping else None
         if song is None:
             candidates = list(
-                CleanedSong.objects.filter(
-                    station=self.station,
-                    status="verified",
+                verified_songs(self.station).filter(
                     artist__iexact=normalize_text(artist),
                     title__iexact=normalize_text(title),
                 )[:2]

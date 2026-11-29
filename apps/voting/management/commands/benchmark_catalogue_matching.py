@@ -13,8 +13,8 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
+from apps.voting.shared_catalogue import verified_songs
 from apps.voting.catalogue_matching import automatic_candidate, ranked_candidates
-from apps.voting.models import CleanedSong
 from apps.voting.services import parse_vote_input
 
 
@@ -32,9 +32,7 @@ class Command(BaseCommand):
             raise CommandError(f"Benchmark dataset not found: {path}")
         verified = {
             song.canonical_name.casefold(): song.pk
-            for song in CleanedSong.objects.filter(
-                station=station, status="verified"
-            ).only("id", "canonical_name")
+            for song in verified_songs(station).only("id", "canonical_name")
         }
         counts = {
             "rows": 0, "label_missing_in_catalogue": 0, "evaluated": 0,

@@ -6,13 +6,15 @@ tests use the original full-catalogue fallback for identical behaviour.
 """
 import logging
 import re
+from django.db.models import F
 from functools import lru_cache
 
 from django.conf import settings
 from django.db import connection
 from django.db.models import Q
 
-from .models import CleanedSong, SongAlias
+from apps.voting.shared_catalogue import verified_songs
+from .models import SongAlias
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +30,7 @@ def trigram_available():
 
 def narrowed_catalogue(station, artist, title):
     """Return (queryset, was_filtered) without crossing station boundaries."""
-    songs = CleanedSong.objects.filter(station=station, status="verified").only(
+    songs = verified_songs(station).only(
         "id", "artist", "title", "canonical_name"
     )
     if not getattr(settings, "AI_INDEXED_SEARCH_ENABLED", True):
@@ -89,7 +91,8 @@ def narrowed_catalogue(station, artist, title):
         if trigrams:
             alias_predicate |= Q(normalised__trigram_similar=token)
     alias_rows = SongAlias.objects.filter(
-        station=station, is_approved=True, song__station=station,
+        is_approved=True, song_id__in=verified_songs(station).values("pk"),
+        station=F("song__station"),
         song__status="verified",
     )
     if fts_query:

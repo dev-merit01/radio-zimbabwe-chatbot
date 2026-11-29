@@ -5,6 +5,7 @@ from django.conf import settings
 from django.core.paginator import Paginator
 from django.db import IntegrityError, connection
 from django.db.models import Sum, Count, Q
+from apps.voting.shared_catalogue import verified_songs
 from apps.charts.excel import chart_workbook
 from django.http import JsonResponse
 from django.utils import timezone
@@ -191,11 +192,9 @@ def overview(request):
 @api_access()
 def songs(request):
     station = get_active_station(request)
-    qs = CleanedSong.objects.filter(station=station)
-    if hasattr(request, "workspace_show"):
-        from apps.accounts.workspace_scope import scoped_catalogue
-        qs = scoped_catalogue([station], [request.workspace_show.pk])
     status = request.GET.get("status", "pending")
+    shared = verified_songs(station)
+    qs = CleanedSong.objects.filter(Q(pk__in=shared.values("pk")) | Q(station=station) & ~Q(status="verified"))
     if not request.user.is_superuser:
         # Presenters may choose from a shared verified catalogue, not review
         # other programmes' unverified songs.
@@ -209,7 +208,7 @@ def songs(request):
         qs = qs.filter(canonical_name__icontains=q)
     p, meta = page(
         request,
-        qs.annotate(votes=Sum("match_keys__vote_count")).order_by(
+        qs.annotate(votes=Sum("match_keys__vote_count", filter=Q(match_keys__station=station))).order_by(
             "-votes", "canonical_name", "id"
         ),
     )
@@ -263,7 +262,7 @@ def add_song(request):
     names = song_names(data.get("artist"), data.get("title"), data.get("featured_artists"))
     songs = add_verified(get_active_station(request), request.user, [names], source="manual")
     if not songs:
-        return JsonResponse({"error": "This song is already in the station catalogue."}, status=409)
+        return JsonResponse({"error": "This song is already in the shared catalogue."}, status=409)
     return JsonResponse({"ok": True, "id": songs[0].pk, "status": "verified"}, status=201)
 
 

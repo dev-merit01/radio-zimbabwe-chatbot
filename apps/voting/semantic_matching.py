@@ -11,9 +11,11 @@ import logging
 import math
 
 import requests
+from django.db.models import F
 from django.conf import settings
 from django.core.cache import cache
 
+from apps.voting.shared_catalogue import verified_songs
 from .models import SongEmbedding
 
 logger = logging.getLogger(__name__)
@@ -88,7 +90,8 @@ def semantic_candidates(station, artist, title, *, limit=8, exclude_ids=()):
         return []
     model = settings.OPENAI_EMBEDDING_MODEL
     corpus = SongEmbedding.objects.filter(
-        station=station, model=model, song__station=station,
+        model=model, song_id__in=verified_songs(station).values("pk"),
+        station=F("song__station"),
         song__status="verified",
     )
     if not corpus.exists():

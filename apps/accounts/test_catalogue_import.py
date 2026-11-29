@@ -81,6 +81,28 @@ class CatalogueImportTests(TestCase):
         self.assertEqual(self.client.get(self.url+"&template=songs&export=1").status_code, 403)
         self.assertNotContains(self.client.get(self.url),"Import Excel")
 
+    def test_manual_and_excel_songs_are_shared_with_sister_stations(self):
+        from apps.licensing.models import BroadcastCompany, CompanyStation
+
+        self.grant.stations.set(["power_fm"])
+        other = BroadcastCompany.objects.create(slug="outside", name="Other broadcaster")
+        CompanyStation.objects.filter(station_slug="national_fm").update(company=other)
+        self.url = self.url.replace("radio_zimbabwe", "power_fm")
+        self.client.post(self.url, {"action":"manual_song", "artist":"First Artist", "title":"First Song"})
+        preview = self.preview([("Artist","Title"), ("Second Artist","Second Song")])
+        self.commit(preview.context["preview_token"])
+        self.grant.stations.set(["central_radio"])
+        self.url = self.url.replace("power_fm", "central_radio")
+        page = self.client.get(self.url)
+        self.assertContains(page, "First Song")
+        self.assertContains(page, "Second Song")
+        duplicate = self.preview([("Artist","Title"), ("first artist","first song")])
+        self.assertEqual(duplicate.context["import_preview"]["counts"], {"existing":1})
+        self.client.post(self.url, {"action":"manual_song", "artist":"Second Artist", "title":"Second Song"})
+        self.assertEqual(CleanedSong.objects.count(), 2)
+        self.grant.stations.set(["national_fm"])
+        self.assertNotContains(self.client.get(self.url.replace("central_radio", "national_fm")), "First Song")
+
     def test_template_and_invalid_workbooks(self):
         result = self.client.get(self.url+"&export=1&template=songs")
         self.assertEqual(next(load_workbook(BytesIO(result.content)).active.values), ("Artist","Song title"))

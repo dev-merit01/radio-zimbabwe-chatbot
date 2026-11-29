@@ -495,7 +495,7 @@
           const searchPanel = canEdit
             ? '<div class="eligible-search">' +
               '<div class="eligible-search-heading"><h3>Add verified songs</h3>' +
-              '<p>Search by artist or song title in this station’s verified catalogue.</p></div>' +
+              '<p>Search by artist or song title in the shared verified catalogue.</p></div>' +
               '<form id="eligible-search-form" class="eligible-search-controls">' +
               '<label for="eligible-search-input" class="sr-only">Search verified songs</label>' +
               '<input id="eligible-search-input" name="q" type="search" maxlength="100" required' +
@@ -519,7 +519,7 @@
                             ? '<span class="eligible-added">✓ Added</span>'
                             : btn("Add to shortlist", "eligible-add", item.id)) +
                           '</td></tr>'))
-                    : '<p class="eligible-no-results">No matching verified songs in this station’s catalogue.</p>')
+                    : '<p class="eligible-no-results">No matching verified songs in the shared catalogue.</p>')
                 : '<p class="eligible-search-tip">Start by searching for an artist or song. ' +
                   'Only verified songs can be added directly.</p>') +
               '<div class="eligible-search-footer">' +
@@ -1077,7 +1077,7 @@
         "Received votes, verified results and songs waiting for review.",
       incoming: "Listener submissions in the order they reached your station.",
       review: "Check artist names and titles before approving chart entries.",
-      catalogue: "Search, edit and manage your station’s music.",
+      catalogue: "Manage the music catalogue shared across your broadcaster’s stations.",
       archives: "Editions are saved automatically when voting closes and outstanding vote checks are complete.",
       shows: "Programmes, voting codes, schedules and per-show settings.",
       stations: "Create stations, connect WhatsApp numbers and manage station settings.",

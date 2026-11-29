@@ -8,6 +8,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
+from apps.voting.shared_catalogue import catalogue_stations, verified_songs
 from apps.accounts.context_processors import get_active_station
 from apps.accounts.permissions import request_presenter_show, require_presenter_show
 from apps.charts.routing import station_show
@@ -155,8 +156,9 @@ def search_candidates(request):
     if not _permitted(request):
         return JsonResponse({"error": "Shortlist editing permission required."}, status=403)
     query = request.GET.get("q", "").strip()[:100]
-    songs = CleanedSong.objects.filter(station=get_active_station(request), status="verified",
-                                       canonical_name__icontains=query).order_by("artist", "title", "pk")
+    songs = verified_songs(get_active_station(request)).filter(
+        canonical_name__icontains=query
+    ).order_by("artist", "title", "pk")
     return JsonResponse({"items": list(songs.values("id", "artist", "title")[:30]) if query else []})
 
 
@@ -270,11 +272,12 @@ def edit_candidate(request):
         edition = _edition(request, edition_id, lock=True)
         if edition.status not in ("draft", "returned", "submitted"):
             raise ValueError("Published candidate lists cannot be edited.")
-        song = CleanedSong.objects.filter(
-            pk=song_id, station=edition.station, status="verified"
-        ).first()
+        if action == "add":
+            song = verified_songs(station).filter(pk=song_id).first()
+        else:
+            song = CleanedSong.objects.filter(pk=song_id, candidate_editions__edition=edition).first()
         if not song:
-            raise ValueError("Only verified songs from this station may be selected.")
+            raise ValueError("Select a verified song from the shared catalogue.")
         if action == "add":
             EditionCandidate.objects.get_or_create(edition=edition, song=song)
         else:
@@ -312,7 +315,7 @@ def suggest_song(request):
         if edition.status not in ("draft", "returned", "submitted"):
             raise ValueError("This list is no longer open for suggestions.")
         if CleanedSong.objects.filter(
-            station=station, canonical_name__iexact=f"{artist} - {title.strip()}",
+            station__in=catalogue_stations(station), canonical_name__iexact=f"{artist} - {title.strip()}",
             status="verified",
         ).exists():
             raise ValueError("That song is already verified. Search and add it directly.")
@@ -375,7 +378,7 @@ def submit_edition(request):
         if not edition.candidates.exists():
             raise ValueError("Add at least one verified catalogue song before publishing.")
         if edition.candidates.exclude(
-            song__station=station, song__status="verified",
+            song__station__in=catalogue_stations(station), song__status="verified",
         ).exists():
             raise ValueError("All selected songs must still be verified for this station.")
         if EligibleEdition.objects.filter(
@@ -427,9 +430,7 @@ def review_suggestion(request):
             song_id = data.get("song_id")
             if type(song_id) is not int:
                 raise ValueError("Choose a verified catalogue song to accept.")
-            song = CleanedSong.objects.filter(
-                pk=song_id, station=station, status="verified"
-            ).first()
+            song = verified_songs(station).filter(pk=song_id).first()
             if not song:
                 raise ValueError("Verify the proposed song in the catalogue first.")
             # Verification after publication never changes the frozen list.

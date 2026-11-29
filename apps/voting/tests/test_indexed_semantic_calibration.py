@@ -68,9 +68,9 @@ class IndexedRetrievalTests(TestCase):
         )
 
     @override_settings(AI_INDEXED_SEARCH_ENABLED=True)
-    def test_station_and_status_isolation(self):
+    def test_company_and_status_isolation(self):
         CleanedSong.objects.create(
-            station="national_fm", artist="Hulengende", title="Bhura Dhanzi",
+            station="separate_station", artist="Hulengende", title="Bhura Dhanzi",
             canonical_name="Hulengende - Bhura Dhanzi", status="verified",
         )
         CleanedSong.objects.create(

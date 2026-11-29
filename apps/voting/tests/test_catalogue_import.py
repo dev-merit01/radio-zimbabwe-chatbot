@@ -3,6 +3,7 @@ from io import StringIO
 from django.core.management import call_command
 from django.test import TestCase
 
+from apps.voting.shared_catalogue import verified_songs
 from apps.accounts.models import Station
 from apps.voting.models import (
     CleanedSong,
@@ -20,11 +21,11 @@ class CatalogueImportTests(TestCase):
 
     def test_all_stations_idempotent_and_no_votes_created(self):
         self.run_import(all_stations=True)
-        self.assertEqual(CleanedSong.objects.count(), 192 * len(Station.values))
+        self.assertEqual(CleanedSong.objects.count(), 192)
         for station in Station.values:
-            self.assertEqual(CleanedSong.objects.filter(station=station, status='verified').count(), 192)
+            self.assertEqual(verified_songs(station).count(), 192)
         self.run_import(all_stations=True)
-        self.assertEqual(CleanedSong.objects.count(), 192 * len(Station.values))
+        self.assertEqual(CleanedSong.objects.count(), 192)
         self.assertEqual(ReviewAudit.objects.filter(action='verified_seed').count(), len(Station.values))
         for model in (RawVote, RawSongTally, CleanedSongTally, MatchKeyMapping):
             self.assertFalse(model.objects.exists())

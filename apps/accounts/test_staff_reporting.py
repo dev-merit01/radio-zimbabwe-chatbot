@@ -166,7 +166,7 @@ class DirectorReportingTests(TestCase):
             "Latest incoming votes",
         )
 
-    def test_archives_and_catalogue_follow_the_selected_programme(self):
+    def test_archives_follow_the_show_and_verified_catalogue_is_shared(self):
         from apps.voting.models import WeeklyChart
 
         self.access.privileges = ["catalogue", "archives"]
@@ -190,4 +190,4 @@ class DirectorReportingTests(TestCase):
         songs = self.client.get(self.home, {**base, "tab": "catalogue"})
         self.assertEqual([row.title for row in songs.context["records"]], ["Music"])
         songs = self.client.get(self.home, {"show": sibling.pk, "tab": "catalogue"})
-        self.assertEqual(list(songs.context["records"]), [])
+        self.assertEqual([row.title for row in songs.context["records"]], ["Music"])

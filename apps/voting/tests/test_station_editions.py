@@ -157,7 +157,11 @@ class StationEditionTests(TestCase):
             self.client.get("/api/workspace/overview").status_code, 403
         )
 
-    def test_station_catalogue_and_moderation_do_not_leak(self):
+    def test_other_broadcaster_catalogue_and_moderation_do_not_leak(self):
+        from apps.licensing.models import BroadcastCompany, CompanyStation
+
+        broadcaster = BroadcastCompany.objects.create(slug="outside", name="Outside broadcaster")
+        CompanyStation.objects.filter(station_slug="national_fm").update(company=broadcaster)
         local = self.tally("radio_zimbabwe", date(2026, 9, 19), 3)
         other = self.tally("national_fm", date(2026, 9, 19), 99)
         self.assertNotEqual(local.pk, other.pk)
