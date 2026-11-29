@@ -101,6 +101,9 @@ class StaffAccountForm(forms.Form):
 
     def clean(self):
         data = super().clean()
+        privileges = data.get("privileges", [])
+        if "add_songs" in privileges and "catalogue" not in privileges:
+            self.add_error("privileges", "Select View the song catalogue to allow song additions.")
         username = data.get("username", "")
         users = get_user_model().objects.filter(username__iexact=username)
         if self.target:

@@ -25,6 +25,7 @@ from apps.voting.pipeline import lock_station
 from .models import BroadcastStation, StaffAccess
 from .staff_forms import StaffAccountForm
 from .staff_reporting import dashboard_context
+from .catalogue import catalogue_action, catalogue_template
 from .workspace_scope import SECTIONS, scoped_catalogue, workspace_scope
 from .staff_policy import (
     PRIVILEGES,
@@ -184,6 +185,8 @@ def staff_home(request):
         raise PermissionDenied
     if tab == "chart" and not show:
         raise Http404
+    if tab == "catalogue" and request.method == "GET" and request.GET.get("template") == "songs":
+        return catalogue_template(user)
     if "archive" in request.GET:
         require_privilege(user, "archives")
     if "export" in request.GET and not (
@@ -192,7 +195,11 @@ def staff_home(request):
         raise PermissionDenied
     if request.GET.get("counted") == "1":
         require_privilege(user, "incoming")
-    if request.method == "POST":
+    if request.method == "POST" and tab == "catalogue":
+        response = catalogue_action(request, context)
+        if response is not None:
+            return response
+    elif request.method == "POST":
         subject = show
         if request.POST.get("programme"):
             key = request.POST["programme"]

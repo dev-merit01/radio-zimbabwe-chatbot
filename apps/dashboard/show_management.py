@@ -219,18 +219,20 @@ def save_show(request):
             show.raw_votes.exists() or show.published_charts.exists()
         ):
             raise ValueError("Cannot change the type of a show containing votes or archives.")
+        if show and show.chart_size != size and show.eligible_editions.filter(
+            status="locked", voting_end__gte=timezone.localdate(),
+        ).exists():
+            raise ValueError("A published eligible list uses this official chart size for an ongoing or upcoming edition. You can change the number of positions shown on the live chart.")
         if show and show.eligible_editions.filter(status="locked").exists():
             # Preserve period boundaries for immutable candidate lists.
             if (
                 show.schedule_mode != mode
                 or show.broadcast_weekday != broadcast
-                or show.chart_size != size
                 or show.campaign_start != start
                 or show.campaign_end != end
             ):
                 raise ValueError(
-                    "Published candidate lists lock the programme's schedule "
-                    "and chart size. Archive the show before changing them."
+                    "Published candidate lists lock the programme schedule."
                 )
         changed_at = timezone.now()
         previous = copy(show) if show else None

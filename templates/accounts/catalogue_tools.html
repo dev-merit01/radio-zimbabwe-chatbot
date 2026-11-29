@@ -1,0 +1,39 @@
+{% if 'add_songs' in rights %}
+{% if selected_station %}
+<div class="catalogue-tools">
+{% if catalogue_error %}<p class="form-error" role="alert">{{ catalogue_error }}</p>{% endif %}
+<details{% if failed_action == 'manual_song' %} open{% endif %}>
+<summary>Add song</summary>
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="manual_song">
+<label>Artist <input required name="artist" maxlength="240" value="{{ request.POST.artist }}"></label>
+<label>Song title <input required name="title" maxlength="240" value="{{ request.POST.title }}"></label>
+<button class="button primary">Add verified song</button></form></details>
+<details id="import-songs"{% if import_preview or failed_action == 'preview_songs' or failed_action == 'import_songs' or request.GET.tool == 'import' %} open{% endif %}>
+<summary>Import Excel</summary>
+{% if import_preview %}<details><summary>Choose a different workbook</summary>{% endif %}
+<p>Use the first worksheet with columns named Artist and Song title. Each new song is verified when you save it to {{ selected_station.name }}.</p>
+<a href="{% querystring template='songs' export='1' %}">Download Excel template</a>
+<form method="post" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="action" value="preview_songs">
+<label>Excel workbook (.xlsx) <input required type="file" name="workbook" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
+<small>Up to 1,000 songs and 5 MB per workbook.</small>
+<button class="button secondary">Preview songs</button></form>
+{% if import_preview %}
+</details>
+<section aria-label="Import preview" class="import-preview">
+<h3>Import preview</h3><p>{{ workbook_name }}</p>
+<dl><dt>New songs</dt><dd>{{ import_preview.ready|length }}</dd>
+<dt>Already in the catalogue</dt><dd>{{ import_preview.counts.existing|default:0 }}</dd>
+<dt>Repeated in this sheet</dt><dd>{{ import_preview.counts.repeated|default:0 }}</dd>
+<dt>Possible matches</dt><dd>{{ import_preview.similar|length }}</dd>
+<dt>Rows to correct</dt><dd>{{ import_preview.issues|length }}</dd></dl>
+{% if import_preview.issues %}<details><summary>Show rows to correct</summary><ul>{% for row,error in import_preview.issues %}<li>Row {{ row }} · {{ error }}</li>{% endfor %}</ul></details>{% endif %}
+{% if import_preview.ready or import_preview.similar %}
+<form method="post">{% csrf_token %}<input type="hidden" name="action" value="import_songs"><input type="hidden" name="preview_token" value="{{ preview_token }}">
+{% if import_preview.similar %}<fieldset><legend>Possible matches</legend><p>Select a row only if it is a different song.</p>
+{% for row,artist,title,match in import_preview.similar %}<label><input type="checkbox" name="include" value="{{ row }}"> Row {{ row }} · {{ artist }} — {{ title }}{% if not fixed_show and not request.user.staff_access.selected_shows_only %} (similar to {{ match }}){% endif %}</label>{% endfor %}</fieldset>{% endif %}
+<button class="button primary">Add verified songs</button></form>
+{% else %}<p>No new songs to add.</p>{% endif %}
+</section>{% endif %}
+</details></div>
+{% else %}<p>Select a station to add songs or import an Excel workbook.</p>{% endif %}
+{% endif %}

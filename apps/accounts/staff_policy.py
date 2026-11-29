@@ -10,6 +10,7 @@ PRIVILEGES = {
     "view_eligible": "View eligible song lists",
     "view_review": "View the review queue and count",
     "catalogue": "View the song catalogue",
+    "add_songs": "Add verified songs manually or from Excel",
     "incoming": "View incoming votes",
     "archives": "View published chart archives",
     "eligible": "Prepare eligible song lists",

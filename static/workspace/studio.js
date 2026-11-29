@@ -177,7 +177,7 @@
     );
   }
   const pager = (d) =>
-    `<div class="table-footer"><span>${num(d.total)} records</span><div class="pagination">${d.page > 1 ? btn("Previous", "previous") : ""}<span>${d.page} / ${d.pages}</span>${d.page < d.pages ? btn("Next", "next") : ""}</div></div>`;
+    `<div class="table-footer"><span>${num(d.total)} ${d.total === 1 ? "record" : "records"}</span><div class="pagination">${d.page > 1 ? btn("Previous", "previous") : ""}<span>${d.page} / ${d.pages}</span>${d.page < d.pages ? btn("Next", "next") : ""}</div></div>`;
   const search = () =>
     `<form id="search-form" class="toolbar record-search" role="search"><label class="searchbox"><svg aria-hidden="true"><use href="#i-search"></use></svg><input id="live-record-search" type="search" name="q" aria-label="Search records" placeholder="Search as you type…" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100" value="${esc(query)}"></label></form>`;
   function enhanceTables() {
@@ -212,7 +212,7 @@
     $("connection").lastElementChild.textContent = ok ? "Connected" : "Offline";
     $("offline-banner").classList.toggle("hidden", ok);
   }
-  async function render() {
+  async function render(background = false) {
     if (document.body.hasAttribute("data-server-workspace") && !editor) return;
     // Focus and caret survive the server-filtered list refreshing.
     const active = document.activeElement;
@@ -285,7 +285,7 @@
           '<div class="content-grid"><div>' +
           panel(
             chartPeriod === "year_end" ? "Year-to-date Top " + chartSize : "Live weekly Top " + chartSize,
-            `<form id="chart-options" class="toolbar"><label>Period <select name="period"><option value="weekly" ${chartPeriod === "weekly" ? "selected" : ""} ${selectedShow?.kind === "year_end" ? "disabled" : ""}>Weekly chart</option><option value="year_end" ${chartPeriod === "year_end" || selectedShow?.kind === "year_end" ? "selected" : ""}>Annual countdown</option></select></label><label>Positions to show <input name="size" type="number" min="1" max="100" required value="${chartSize}"></label><button class="button secondary">Show chart</button></form><p class="hint chart-period-meta">${esc(data.week_start)} to ${esc(data.week_end)} · Verified votes only${permissions.is_admin ? " · " + (data.vote_multiplier > 1 ? "Weighted scoring ×" + data.vote_multiplier + " (votes remain unchanged)" : "1 vote = 1 point") : ""}</p>` +
+            `<form id="chart-options" class="toolbar"><label>Period <select name="period"><option value="weekly" ${chartPeriod === "weekly" ? "selected" : ""} ${selectedShow?.kind === "year_end" ? "disabled" : ""}>Weekly chart</option><option value="year_end" ${chartPeriod === "year_end" || selectedShow?.kind === "year_end" ? "selected" : ""}>Annual countdown</option></select></label><chart-depth><label>Positions to show <input name="size" type="number" inputmode="numeric" min="1" max="100" required value="${chartSize}"></label></chart-depth><button class="button secondary">Show chart</button></form><p class="hint chart-period-meta">${esc(data.week_start)} to ${esc(data.week_end)} · Verified votes only${permissions.is_admin ? " · " + (data.vote_multiplier > 1 ? "Weighted scoring ×" + data.vote_multiplier + " (votes remain unchanged)" : "1 vote = 1 point") : ""}</p>` +
               chartMovementSummary(data.top100, data.comparison) +
               chart(data.top100, data.comparison),
             permissions.can_export !== false ? `<a class="button secondary" href="/api/workspace/export?limit=${chartSize}&period=${chartPeriod}&show_id=${selectedShowId}">Save Excel sheet</a>` : "",
@@ -305,7 +305,7 @@
         let rows = d.items.map((r) =>
           incoming
             ? `<tr><td>${esc(r.text)}</td><td><strong>${esc(r.source_label || r.source || r.channel)}</strong></td><td>${esc(r.listener)}</td><td>${esc(new Date(r.received_at).toLocaleString())}</td></tr>`
-            : `<tr><td><strong>${esc(r.title)}</strong><br>${esc(r.artist)}<br><small>Song ID: ${r.id}</small></td>${permissions.is_admin ? `<td>${num(r.votes)}</td>` : ''}<td>${esc(r.status)}</td>${permissions.can_review ? `<td><div class="row-actions">${btn("Edit", "edit", r.id) + btn("Verify", "verified", r.id) + btn("Reject", "rejected", r.id) + btn("Merge", "merge", r.id)}</div></td>` : ''}</tr>`,
+            : `<tr><td><strong>${esc(r.title)}</strong><br>${esc(r.artist)}<br><small>Song ID: ${r.id}</small></td>${permissions.is_admin ? `<td>${num(r.votes)}</td>` : ''}<td>${esc(r.status)}</td>${permissions.can_review ? `<td><div class="row-actions">${btn("Edit", "edit", r.id) + (r.status === "verified" ? "" : btn("Verify", "verified", r.id)) + btn("Reject", "rejected", r.id) + btn("Merge", "merge", r.id)}</div></td>` : ''}</tr>`,
         );
         html = panel(
           incoming
@@ -327,7 +327,8 @@
               : empty) +
             pager(d),
           incoming && permissions.can_record_vote ? btn("Record vote", "record-vote") :
-          !incoming && permissions.can_add ? btn("Add song", "add") : "",
+          !incoming && permissions.can_add ? btn("Add song", "add") +
+            (page === "catalogue" ? ` <a class="button secondary" href="/accounts/staff/?tab=catalogue&amp;station=${encodeURIComponent(overview.station)}&amp;tool=import#import-songs">Import Excel</a>` : "") : "",
         );
         window.studioSongs = d.items;
         if (incoming) {
@@ -957,6 +958,8 @@
             .map((show) => '<option value="' + show.id + '"' + (show.id === selectedShowId ? ' selected' : '') + '>' + esc(show.name) + (show.is_archived ? " (archived)" : "") + '</option>').join("") +
           '</select></label></div>' + html;
       }
+      if (background === true && ($("modal").open || document.activeElement?.matches("input, select, textarea") ||
+          document.querySelector("#chart-options[data-editing]"))) return;
       $("page-content").innerHTML = html;
       enhanceTables();
       if (focusState) {
@@ -999,9 +1002,10 @@
       if (
         !document.hidden &&
         !editing &&
+        !document.querySelector("#chart-options[data-editing]") &&
         !$("station-dialog").open
       )
-        render();
+        render(true);
       else schedule();
     }, 15000);
   }
@@ -1916,6 +1920,10 @@
     }
   });
 
+  document.addEventListener("input", event => {
+    const form = event.target.closest("#chart-options");
+    if (form) form.dataset.editing = "true";
+  });
   document.addEventListener("submit", (e) => {
     if (e.target.id === "eligible-search-form") {
       e.preventDefault();
@@ -1925,6 +1933,7 @@
     }
     if (e.target.id === "chart-options") {
       e.preventDefault();
+      delete e.target.dataset.editing;
       const values = new FormData(e.target);
       chartSize = Number(values.get("size"));
       chartPeriod = values.get("period");
