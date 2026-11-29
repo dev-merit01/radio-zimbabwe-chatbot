@@ -5,21 +5,27 @@ from .models import BroadcastStation, StaffAccess
 
 Role = StaffAccess.Role
 PRIVILEGES = {
+    "view_overview": "View overview and live charts",
+    "view_shows": "View chart shows",
+    "view_eligible": "View eligible song lists",
+    "view_review": "View the review queue and count",
+    "catalogue": "View the song catalogue",
     "incoming": "View incoming votes",
     "archives": "View published chart archives",
-    "eligible": "Prepare and publish eligible song lists",
+    "eligible": "Prepare eligible song lists",
+    "publish_eligible": "Publish eligible song lists",
     "export": "Export chart reports",
-    "review": "Review flagged votes",
+    "review": "Resolve flagged votes",
     "publish": "Publish final charts",
     "shows": "Edit programme details and daily limits",
     "presenters": "Manage presenter accounts",
     "staff": "Manage station manager accounts",
 }
 DEFAULTS = {
-    Role.PRESENTER: ("eligible", "export", "archives"),
-    Role.MANAGER: ("incoming", "archives", "eligible", "export", "review", "publish", "shows"),
-    Role.DIRECTOR: ("incoming", "export", "archives"),
-    Role.ADMIN: tuple(key for key in PRIVILEGES if key != "eligible"),
+    Role.PRESENTER: ("view_overview", "view_shows", "view_eligible", "catalogue", "eligible", "publish_eligible", "export", "archives"),
+    Role.MANAGER: ("view_overview", "view_shows", "view_eligible", "view_review", "catalogue", "publish_eligible", "incoming", "archives", "eligible", "export", "review", "publish", "shows"),
+    Role.DIRECTOR: ("view_overview", "view_shows", "incoming", "export", "archives"),
+    Role.ADMIN: tuple(key for key in PRIVILEGES if key not in ("eligible", "publish_eligible")),
 }
 
 
@@ -86,6 +92,8 @@ def shows_for(user, stations):
         kind="legacy"
     )
     grant = access_for(user)
+    if not user.is_superuser and grant and grant.role == Role.PRESENTER:
+        return shows.filter(presenters__user=user, is_archived=False, station=user.profile.station)
     if not user.is_superuser and grant and grant.selected_shows_only:
         return shows.filter(pk__in=grant.shows.values("pk"))
     return shows

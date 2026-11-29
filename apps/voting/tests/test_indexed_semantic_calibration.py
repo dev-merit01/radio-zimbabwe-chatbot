@@ -67,6 +67,7 @@ class IndexedRetrievalTests(TestCase):
             automatic_candidate(ranked, "Unknown Artist", "Hulingende Bhura")
         )
 
+    @override_settings(AI_INDEXED_SEARCH_ENABLED=True)
     def test_station_and_status_isolation(self):
         CleanedSong.objects.create(
             station="national_fm", artist="Hulengende", title="Bhura Dhanzi",
@@ -76,8 +77,12 @@ class IndexedRetrievalTests(TestCase):
             station="radio_zimbabwe", artist="Hulengende", title="Bhura",
             canonical_name="Hulengende - Bhura", status="rejected",
         )
-        queryset, _ = narrowed_catalogue("radio_zimbabwe", "Unknown Artist", "Bhura")
-        self.assertEqual(list(queryset), [self.target])
+        queryset, filtered = narrowed_catalogue("radio_zimbabwe", "Unknown Artist", "Bhura")
+        indexed = connection.vendor == "postgresql"
+        self.assertEqual(filtered, indexed)
+        # The portable fallback passes the full station-local verified catalogue to ranking.
+        expected = [self.target] if indexed else [self.target, self.other]
+        self.assertCountEqual(queryset, expected)
 
 
 @override_settings(

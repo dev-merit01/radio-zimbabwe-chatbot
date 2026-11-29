@@ -11,6 +11,7 @@
   for (const logo of document.querySelectorAll("img[data-logo-fallback]")) {
     if (logo.complete && logo.naturalWidth === 0) restoreStationLogo(logo);
   }
+  const editor = document.getElementById("scoped-eligible-editor");
   const esc = (v) =>
     String(v ?? "").replace(
       /[&<>"']/g,
@@ -57,7 +58,7 @@
   };
   async function api(path, data, signal) {
     const headers = {};
-    if (document.body.dataset.managerShow) headers["X-AirVote-Show"] = document.body.dataset.managerShow;
+    if (editor) headers["X-AirVote-Show"] = editor.dataset.show;
     const response = await fetch("/api/" + path, {
       headers,
       credentials: "same-origin",
@@ -202,14 +203,17 @@
   }
   function status(ok) {
     if (!ok) window.dispatchEvent(new Event("airvote-connection-failure"));
-    if (document.body.hasAttribute("data-server-workspace")) return;
     online = ok;
+    if (document.body.hasAttribute("data-server-workspace")) {
+      if (editor) $("offline-banner").classList.toggle("hidden", ok);
+      return;
+    }
     $("connection").classList.toggle("offline", !ok);
     $("connection").lastElementChild.textContent = ok ? "Connected" : "Offline";
     $("offline-banner").classList.toggle("hidden", ok);
   }
   async function render() {
-    if (document.body.hasAttribute("data-server-workspace")) return;
+    if (document.body.hasAttribute("data-server-workspace") && !editor) return;
     // Focus and caret survive the server-filtered list refreshing.
     const active = document.activeElement;
     const focusState = active && ["live-record-search", "eligible-search-input", "archive-year-search"].includes(active.id)
@@ -226,7 +230,7 @@
     clearTimeout(timer);
     try {
       let html = "";
-      const showsData = await read("workspace/shows");
+      const showsData = editor ? {shows: [{id: Number(editor.dataset.show), kind: editor.dataset.kind}]} : await read("workspace/shows");
       if (current !== generation) return;
       showsCache = showsData.shows;
       showPolicyEnabled = showsData.require_codes;
@@ -259,7 +263,7 @@
         chartPeriod = selectedShow?.kind === "year_end" ? "year_end" : "weekly";
         lastChartShowId = selectedShowId;
       }
-      const overview = await read("workspace/overview?show_id=" + selectedShowId);
+      const overview = editor ? {} : await read("workspace/overview?show_id=" + selectedShowId);
       if (current !== generation) return;
       permissions = overview;
       if ($("nav-pending")) $("nav-pending").textContent = num(overview.pending_songs);
@@ -363,7 +367,7 @@
           throw new Error("Choose a chart show instead of the historical chart.");
         if (window.eligibilityLastShowId !== selectedShowId) {
           window.eligibilityLastShowId = selectedShowId;
-          selectedEditionId = null;
+          selectedEditionId = editor?.dataset.edition ? Number(editor.dataset.edition) : null;
           eligibilityResults = [];
           eligibilityQuery = "";
           eligibilitySearched = false;
@@ -397,7 +401,7 @@
               (item.id === selectedShowId ? " selected" : "") + '>' +
               esc(item.name) + '</option>'
             ).join("") + '</select></label>'
-          : '<div class="eligible-assigned"><span>YOUR ASSIGNED PROGRAMME</span>' +
+          : '<div class="eligible-assigned"><span>CHART PROGRAMME</span>' +
             '<strong>' + esc(d.chart_show) + '</strong></div>';
         const editionItems = d.editions.length
           ? d.editions.map((item) =>
@@ -409,7 +413,7 @@
             '<small>' + esc(editionLabel(item)) +
             ' · ' + num(item.candidate_count) + ' songs</small></button>'
           ).join("")
-          : '<p class="eligible-none">No chart editions yet. Create the first one below.</p>';
+          : '<p class="eligible-none">No chart editions yet.</p>';
         const intro = '<section class="eligible-intro" aria-label="Eligible songs workflow">' +
           '<div class="eligible-intro-heading"><span>CHART SHOW PREPARATION</span>' +
           '<h2>Choose the songs that can compete</h2>' +
@@ -432,7 +436,7 @@
           '<div class="eligible-editions-title"><strong>Chart editions</strong>' +
           '<span>Select an edition to prepare or view its eligible songs</span></div>' +
           '<div class="eligible-edition-list">' + editionItems + '</div>' +
-          (!d.can_create && d.kind === "year_end"
+          (d.can_prepare && !d.can_create && d.kind === "year_end"
             ? '<p class="eligible-setup-notice">This annual programme needs a future voting campaign configured by the administrator before a new edition can be created.</p>'
             : "") +
           '</div>', createButton);
@@ -446,7 +450,7 @@
             ? '<p class="eligible-date-preview">Suggested chart date: <strong>' +
               esc(d.suggested_chart_date) + '</strong></p>' +
               '<button class="button primary" data-action="eligible-new">Create first edition</button>'
-            : '<p class="eligible-date-preview">Ask the administrator to configure the programme schedule before preparing an edition.</p>') +
+            : d.can_prepare ? '<p class="eligible-date-preview">Ask the administrator to configure the programme schedule before preparing an edition.</p>' : "") +
           '</div></section>';
         let candidatePanel = "";
         if (selected) {
@@ -521,7 +525,7 @@
               '<span>Song not listed or not verified yet?</span>' +
               btn("Propose a new song", "eligible-suggest") + '</div></div>'
             : "";
-          const submitBar = canEdit
+          const submitBar = d.can_publish && ["draft", "returned", "submitted"].includes(selected.status)
             ? '<div class="eligible-submit-bar"><div><strong>Ready to publish?</strong>' +
               '<span>Check your verified songs, then publish directly. No administrator approval is needed.</span></div>' +
               '<button class="button primary" data-action="eligible-submit"' +
@@ -969,7 +973,7 @@
       if (page === "overview") drawTimeline(overview.timeline);
       $("last-updated").textContent =
         "Updated " + new Date().toLocaleTimeString();
-      $("today-label").textContent = overview.today;
+      if (overview.today) $("today-label").textContent = overview.today;
     } catch (error) {
       if (current !== generation) return;
       if (error.name === "AbortError") return;
@@ -1809,7 +1813,7 @@
       return;
     }
     try {
-      const result = await api("workspace/songs?status=verified&q=" +
+      const result = await api("workspace/eligibility/search?q=" +
         encodeURIComponent(q) + "&page=1");
       // An older request must never overwrite more recently typed text.
       if (searchSequence !== eligibleSearchSequence || !input.isConnected ||
@@ -1988,7 +1992,8 @@
   window.addEventListener("online", render);
   window.addEventListener("offline", () => status(false));
   const requestedSection = new URLSearchParams(location.search).get("section");
-  const initialSection = document.body.dataset.managerShow && requestedSection !== "catalogue" ? "eligibility" : requestedSection;
+  if (editor) page = "eligibility";
+  const initialSection = requestedSection;
   if (!document.body.hasAttribute("data-server-workspace") && initialSection &&
       (Object.hasOwn(titles, initialSection) && [...document.querySelectorAll(".nav-item[data-page]")].some(item => item.dataset.page === initialSection)
        || (adminSections.includes(initialSection) || initialSection === "presenters") && document.querySelector(".nav-item[data-page=administration]"))) {

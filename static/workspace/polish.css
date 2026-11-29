@@ -313,3 +313,11 @@ html[data-theme="dark"] :is(.airvote-workspace, .studio-auth, .profile-page)
 .sidebar .nav-item { text-decoration: none; }
 .sidebar .signout { display: grid; place-items: center; min-width: 36px; min-height: 36px; border-radius: 8px; cursor: pointer; }
 .sidebar .signout:hover { background: var(--line); }
+
+.workspace-filters { display: grid; gap: .35rem; }
+.workspace-filters label { font-size: .875rem; }
+.workspace-filters .archived-filter { display: flex; align-items: center; gap: .35rem; }
+.workspace-filters .archived-filter input { width: auto; }
+.workspace-record { padding: .9rem 0; border-bottom: 1px solid var(--line); }
+.workspace-record:last-child { border: 0; }
+.workspace-record details form { display: flex; flex-wrap: wrap; align-items: end; gap: .7rem; padding-top: .7rem; }

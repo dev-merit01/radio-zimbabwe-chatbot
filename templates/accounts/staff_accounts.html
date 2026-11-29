@@ -3,7 +3,7 @@
 <h1>Create accounts</h1>
 <h2>Account type</h2>
 <nav class="role-grid" aria-label="Account type">{% for key,label in roles %}
-<a href="?role={{ key }}" {% if show_form and key == role %}aria-current="page"{% endif %}><strong>{{ label }}</strong><span>{% if key == "presenter" %}One chart show{% elif key == "manager" %}One radio station{% elif key == "director" %}All active stations{% else %}Assigned stations or the network{% endif %}</span></a>
+<a href="{% querystring role=key edit=None %}" {% if show_form and key == role %}aria-current="page"{% endif %}><strong>{{ label }}</strong><span>{% if key == "presenter" %}One chart show{% elif key == "manager" %}One radio station{% elif key == "director" %}All active stations{% else %}Assigned stations or the network{% endif %}</span></a>
 {% endfor %}</nav>
 {% if show_form %}
 <form method="post" class="account-editor" id="account-editor" data-role="{{ role }}">{% csrf_token %}
@@ -32,14 +32,15 @@
 
 <div data-show-picker>{{ form.shows.errors }}<p id="show-picker-help" hidden></p>{{ form.shows }}</div>
 {% endif %}</fieldset>
-<fieldset><legend>Privileges</legend><p>Every account can view live results for its assigned shows. Select any additional privileges.</p>
-<button type="button" class="button secondary" id="read-only-account">Set read-only access</button><span class="preset-status" aria-live="polite" id="preset-status"></span><div class="privilege-list">{{ form.privileges }}{{ form.privileges.errors }}</div></fieldset>
+<fieldset><legend>Privileges</legend><p>Select the sections this person can open. To allow changes, also select the corresponding actions.</p>
+<button type="button" class="button secondary" id="read-only-account">Set read-only access</button><span class="preset-status" aria-live="polite" id="preset-status"></span><h3>View sections</h3><div class="privilege-list">{% for box in form.privileges %}{% if box.data.value in view_privileges %}<label>{{ box.tag }} {{ box.choice_label }}</label>{% endif %}{% endfor %}</div>
+<h3>Actions and administration</h3><div class="privilege-list">{% for box in form.privileges %}{% if box.data.value not in view_privileges %}<label>{{ box.tag }} {{ box.choice_label }}</label>{% endif %}{% endfor %}</div>{{ form.privileges.errors }}</fieldset>
 <div class="account-actions"><label>{{ form.active }} Account enabled</label><button class="button primary">{% if target %}Save changes{% else %}Create account{% endif %}</button></div>
 </form>
 {{ show_options|json_script:"account-show-options" }}
 {% endif %}
 <section class="account-directory"><h2>Manage accounts</h2>{% for row in accounts %}
-<a href="?edit={{ row.pk }}"><strong>{{ row.user.username }}</strong><span>{{ row.get_role_display }}{% if not row.user.is_active %} · Disabled{% endif %}</span></a>
+<a href="{% querystring edit=row.pk role=None %}"><strong>{{ row.user.username }}</strong><span>{{ row.get_role_display }}{% if not row.user.is_active %} · Disabled{% endif %}</span></a>
 {% empty %}<p>Accounts created here will appear in this list.</p>{% endfor %}
 {% if request.user.is_superuser %}<a href="/?section=presenters">Existing presenter assignments</a>{% endif %}</section>
 {% endblock %}

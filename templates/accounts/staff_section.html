@@ -1,0 +1,31 @@
+{% if editor_show %}
+<div id="scoped-eligible-editor" data-show="{{ editor_show.pk }}" data-kind="{{ editor_show.kind }}" data-edition="{{ request.GET.edition }}">
+<p class="notice hidden" id="offline-banner" role="status"></p>
+<div id="page-content"><p class="loading">Loading eligible songs…</p></div>
+</div>
+{% else %}
+<section class="report-panel">
+{% if tab == "home" %}<p>No workspace sections have been enabled for this account.</p>
+{% elif tab == "catalogue" %}
+<form method="get" class="toolbar" role="search">
+<input type="hidden" name="tab" value="catalogue">
+{% if selected_station %}<input type="hidden" name="station" value="{{ selected_station.pk }}">{% endif %}
+{% if show %}<input type="hidden" name="show" value="{{ show.pk }}">{% endif %}
+{% if archived %}<input type="hidden" name="archived" value="1">{% endif %}
+<label>Artist or song title <input type="search" name="q" maxlength="100" value="{{ request.GET.q }}"></label><button class="button secondary">Search</button></form>
+{% for song in records %}<div class="station-row"><div><strong>{{ song.title }}</strong><small>{{ song.artist }}</small></div></div>{% empty %}<p>No verified songs match this selection.</p>{% endfor %}
+{% elif tab == "archives" %}
+{% for chart in records %}<a class="station-row" href="{% querystring show=chart.chart_show_id archive=chart.pk tab='archives' page=None %}"><div><strong>{{ chart.chart_show.name }}</strong><small>{{ chart.week_start }} – {{ chart.week_end }}</small></div><span>{{ chart.total_votes }} votes</span></a>{% empty %}<p>No published editions for this selection.</p>{% endfor %}
+{% elif tab == "review" %}
+{% for flag in records %}<article class="workspace-record"><strong>{{ flag.vote_text }}</strong><p>{{ flag.chart_show.name }} · {{ flag.reason }} · {{ flag.received_at|date:"d M Y H:i" }}</p>
+{% if 'review' in rights and not flag.chart_show.is_archived %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="review"><input type="hidden" name="flag" value="{{ flag.pk }}"><input type="hidden" name="programme" value="{{ flag.chart_show_id }}"><button class="button secondary" name="decision" value="release">Release</button> <button class="button secondary" name="decision" value="dismiss">Dismiss</button></form>{% endif %}</article>{% empty %}<p>No flagged votes awaiting review.</p>{% endfor %}
+{% elif tab == "shows" %}
+{% for item in records %}<article class="workspace-record"><a href="{% querystring tab='chart' show=item.pk page=None %}"><strong>{{ item.name }}</strong></a><p>{{ item.code }} · {{ item.get_kind_display }} · Top {{ item.chart_size }}{% if item.presenter_name %} · {{ item.presenter_name }}{% endif %}</p>
+{% if 'shows' in rights and not item.is_archived %}<details><summary>Edit programme</summary><form method="post">{% csrf_token %}<input type="hidden" name="programme" value="{{ item.pk }}"><input type="hidden" name="action" value="shows"><label>Presenter name <input name="presenter" maxlength="120" value="{{ item.presenter_name }}"></label><label>Daily vote limit <input type="number" required min="1" max="100" name="daily_limit" value="{{ item.daily_limit }}"></label><button class="button secondary">Save changes</button></form></details>{% endif %}</article>{% empty %}<p>No chart shows for this selection.</p>{% endfor %}
+{% elif tab == "eligibility" %}
+<p>Select a chart show to open its eligible song lists.</p>
+{% for item in records %}<a class="station-row" href="{% querystring show=item.chart_show_id page=None edition=item.pk %}"><div><strong>{{ item.chart_show.name }}</strong><small>{{ item.chart_date }} · {{ item.get_status_display }}</small></div></a>{% empty %}<p>No eligible song lists for this selection.</p>{% endfor %}
+{% endif %}
+{% if records.has_other_pages %}<nav class="feed-pager" aria-label="Pages">{% if records.has_previous %}<a href="{% querystring page=records.previous_page_number %}">Previous</a>{% endif %}<span>Page {{ records.number }} of {{ records.paginator.num_pages }}</span>{% if records.has_next %}<a href="{% querystring page=records.next_page_number %}">Next</a>{% endif %}</nav>{% endif %}
+</section>
+{% endif %}

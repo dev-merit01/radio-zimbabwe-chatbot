@@ -13,22 +13,31 @@ class WorkspaceSecurityMiddleware:
 
             return redirect("/accounts/login/?next=/admin/")
         private = not request.path.startswith(("/webhook/", "/static/"))
+        if request.user.is_superuser and request.headers.get("X-AirVote-Show") and request.path_info.startswith("/api/workspace/eligibility"):
+            from apps.accounts.workspace_api import PROGRAMME_ENDPOINTS, programme_response
+            if request.path_info in PROGRAMME_ENDPOINTS:
+                return self.secure_response(request, programme_response(request, self.get_response), private)
         if private and request.path not in {"/airvote-sw.js", "/airvote-offline/"} and request.user.is_authenticated and not request.user.is_superuser:
             from apps.accounts.models import station_exists
 
             profile = getattr(request.user, "profile", None)
-            from apps.accounts.staff_policy import Role, access_for
+            from apps.accounts.staff_policy import access_for
             grant = access_for(request.user)
-            scoped_staff = grant and grant.role != Role.PRESENTER
+            scoped_staff = grant is not None
             if scoped_staff:
                 from django.shortcuts import redirect
-                if grant.role == Role.MANAGER and (request.GET.get("manager_show") or request.headers.get("X-AirVote-Show")):
-                    from apps.accounts.manager_workspace import manager_music_response
-                    result = manager_music_response(request, self.get_response)
-                    if result is not None:
-                        return self.secure_response(request, result, private)
+                from apps.accounts.workspace_api import PROGRAMME_ENDPOINTS, programme_response
+                if request.path_info in PROGRAMME_ENDPOINTS:
+                    response = programme_response(request, self.get_response)
+                    return self.secure_response(request, response, private)
                 if request.path_info == "/":
-                    return redirect("accounts:staff_home")
+                    from django.urls import reverse
+                    query = request.GET.copy()
+                    if "manager_show" in query:
+                        query["show"] = query.pop("manager_show")[-1]
+                    if "section" in query:
+                        query["tab"] = query.pop("section")[-1]
+                    return redirect(reverse("accounts:staff_home", query=query))
                 if request.path_info not in {
                     "/accounts/staff/", "/accounts/staff/accounts/", "/accounts/logout/",
                     "/accounts/login/", "/api/desktop/status", "/healthz/",

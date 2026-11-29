@@ -2,12 +2,14 @@
 (() => {
   // Client-side appearance only. No station data, permissions or vote state
   // are changed; the preference stays on this browser/device.
-  const KEY = "airvote.appearance.theme";
+  const legacyKey = "airvote.appearance.theme";
+  const account = document.documentElement.dataset.account;
+  const KEY = account ? legacyKey + "." + account : legacyKey;
   const root = document.documentElement;
   let current = "light";
 
   try {
-    current = localStorage.getItem(KEY) === "dark" ? "dark" : "light";
+    current = (localStorage.getItem(KEY) ?? localStorage.getItem(legacyKey)) === "dark" ? "dark" : "light";
   } catch {
     // Privacy-restricted WebViews may block localStorage.
   }

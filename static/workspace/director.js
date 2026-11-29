@@ -2,15 +2,17 @@
 (() => {
   const form = document.getElementById("report-filters");
   if (!form) return;
-  document.getElementById("apply-report").hidden = true;
+  const apply = document.getElementById("apply-report");
+  if (apply) apply.hidden = true;
   form.addEventListener("change", event => {
-    if (event.target.name === "station" || event.target.name === "archived") {
+    if (event.target.name === "station" || (event.target.name === "archived" && !event.target.checked)) {
       form.elements.show.value = "";
-      if (form.elements.tab.value === "chart") form.elements.tab.value = "overview";
+      if (form.elements.tab?.value === "chart") form.elements.tab.value = "overview";
     }
     form.requestSubmit();
   });
   // Refresh read-only panels without disturbing programme editors or keyboard focus.
+  if (!document.getElementById("report-body") || document.getElementById("scoped-eligible-editor")) return;
   const url = new URL(location.href);
   if (url.searchParams.has("archive") || url.searchParams.has("page") ||
       document.querySelector('#report-body form[method="post"]')) return;
@@ -28,7 +30,12 @@
       }
       const content = new DOMParser().parseFromString(await response.text(), "text/html");
       const next = content.getElementById("report-body");
-      if (next && !body.contains(document.activeElement)) body.replaceWith(next);
+      if (next && !body.contains(document.activeElement)) {
+        const badge = document.getElementById("workspace-queue-count");
+        if (badge && next.dataset.queueCount === undefined) { location.reload(); return; }
+        if (badge) badge.textContent = next.dataset.queueCount;
+        body.replaceWith(next);
+      }
     } catch { window.dispatchEvent(new Event("airvote-connection-failure")); }
     finally { pending = false; }
   }, 30000);

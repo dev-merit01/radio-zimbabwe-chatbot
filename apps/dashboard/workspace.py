@@ -193,6 +193,9 @@ def overview(request):
 def songs(request):
     station = get_active_station(request)
     qs = CleanedSong.objects.filter(station=station)
+    if hasattr(request, "workspace_show"):
+        from apps.accounts.workspace_scope import scoped_catalogue
+        qs = scoped_catalogue([station], [request.workspace_show.pk])
     status = request.GET.get("status", "pending")
     if not request.user.is_superuser:
         # Presenters may choose from a shared verified catalogue, not review

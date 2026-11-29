@@ -22,8 +22,6 @@ from django.db.models import (
     Window,
 )
 from django.db.models.functions import Coalesce, RowNumber, TruncDate, TruncHour
-from django.http import Http404
-from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from apps.voting.models import (
@@ -241,28 +239,14 @@ def feed_page(sources, counted, counted_only, number, stations):
     return page
 
 
-def dashboard_context(request, stations, shows, show, can_view_feed):
+def dashboard_context(request, scope, tab, can_view_feed):
     now = timezone.localtime(timezone.now(), HARARE)
     period = "week" if request.GET.get("period") == "week" else "today"
     first = now.date() - timedelta(days=6 if period == "week" else 0)
     grant = access_for(request.user)
-    manager = bool(grant and grant.role == grant.Role.MANAGER and not request.user.is_superuser)
-    station = None
-    if request.GET.get("station"):
-        station = get_object_or_404(stations, pk=request.GET["station"])
-        if show and show.station != station.pk:
-            raise Http404
-    elif show:
-        station = get_object_or_404(stations, pk=show.station)
-    elif manager:
-        station = stations.first()
-    archived = request.GET.get("archived") == "1" or bool(show and show.is_archived)
-    options = shows if archived else shows.filter(is_archived=False)
-    if station:
-        options = options.filter(station=station.pk)
-    options = list(options.order_by("name"))
-    selected = [show] if show else options
-    station_list = list(stations.order_by("name"))
+    station, show = scope["selected_station"], scope["show"]
+    selected = list(scope["selected_shows"])
+    station_list = list(scope["station_options"])
     station_names = {item.pk: item.name for item in station_list}
     unrouted_stations = []
     if not show and (request.user.is_superuser or not grant.selected_shows_only):
@@ -326,11 +310,8 @@ def dashboard_context(request, stations, shows, show, can_view_feed):
         item.received = unrouted[item.pk] + sum(s.received for s in programmes)
         directory.append(item)
     directory.sort(key=lambda item: -item.received)
-    tab = request.GET.get("tab", "overview")
     if tab == "incoming" or request.GET.get("counted") == "1":
         require_privilege(request.user, "incoming")
-    if tab not in ("overview", "incoming", "chart") or (tab == "chart" and not show):
-        tab = "overview"
     feed = None
     if can_view_feed and (tab == "incoming" or (show and tab == "overview")):
         feed = feed_page(
@@ -341,17 +322,8 @@ def dashboard_context(request, stations, shows, show, can_view_feed):
             station_names,
         )
     return dict(
-        report=True,
-        station_manager=manager,
-        report_station_logo=directory[0].logo if station else "",
-        report_station_logo_fallback=directory[0].logo_fallback if station else "",
-        updated=now,
-        period=period,
-        station_options=station_list,
-        selected_station=station,
-        programmes=options,
+        updated=now, period=period,
         station_rows=directory,
-        archived=archived,
         tab=tab,
         feed=feed,
         counted_only=request.GET.get("counted") == "1",

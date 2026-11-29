@@ -1,0 +1,7 @@
+<form method="get" class="station-switch workspace-filters" id="report-filters">
+{% if not fixed_station %}<label for="report-station">Station</label><select id="report-station" name="station"><option value="">{% if request.user.staff_access.role == "director" %}All stations{% else %}All assigned stations{% endif %}</option>{% for item in station_options %}<option value="{{ item.pk }}"{% if selected_station.pk == item.pk %} selected{% endif %}>{{ item.name }}</option>{% endfor %}</select>{% endif %}
+{% if not fixed_show %}<label for="report-show">Chart show</label><select id="report-show" name="show"><option value="">All chart shows</option>{% for item in programmes %}<option value="{{ item.pk }}"{% if show.pk == item.pk %} selected{% endif %}>{{ item.name }}</option>{% endfor %}</select>{% endif %}
+{% if creating_accounts %}{% if show_form %}<input type="hidden" name="role" value="{{ role }}">{% endif %}{% else %}<input type="hidden" name="tab" value="{{ active_section }}">{% endif %}
+{% if period %}<input type="hidden" name="period" value="{{ period }}">{% endif %}
+{% if not fixed_show %}<label class="archived-filter"><input type="checkbox" name="archived" value="1"{% if archived %} checked{% endif %}> Include archived</label><button class="button secondary" id="apply-report">Apply</button>{% endif %}
+</form>

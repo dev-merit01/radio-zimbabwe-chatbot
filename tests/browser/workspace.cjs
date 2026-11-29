@@ -55,7 +55,7 @@ const assert = require("node:assert/strict");
     "rgb(26, 43, 64)",
   );
   assert.equal(
-    await page.evaluate(() => localStorage.getItem("airvote.appearance.theme")),
+    await page.evaluate(() => localStorage.getItem("airvote.appearance.theme." + document.documentElement.dataset.account)),
     "dark",
   );
   await page.screenshot({ path: "/tmp/airvote-dark-overview.png", fullPage: true });

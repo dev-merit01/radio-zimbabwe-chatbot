@@ -23,11 +23,11 @@ from apps.voting.artist_credits import combine_artist_credits, split_artist_cred
 from .workspace import api_access
 
 
-def _permitted(request):
+def _permitted(request, privilege="eligible"):
     from apps.accounts.staff_policy import access_for, permitted
     return (request.user.is_superuser or
             bool(request_presenter_show(request)) and
-            (not access_for(request.user) or permitted(request.user, "eligible")))
+            (not access_for(request.user) or permitted(request.user, privilege)))
 
 
 def _show(request, show_id):
@@ -151,6 +151,17 @@ def _serialize(edition, details=False):
 
 @require_GET
 @api_access()
+def search_candidates(request):
+    if not _permitted(request):
+        return JsonResponse({"error": "Shortlist editing permission required."}, status=403)
+    query = request.GET.get("q", "").strip()[:100]
+    songs = CleanedSong.objects.filter(station=get_active_station(request), status="verified",
+                                       canonical_name__icontains=query).order_by("artist", "title", "pk")
+    return JsonResponse({"items": list(songs.values("id", "artist", "title")[:30]) if query else []})
+
+
+@require_GET
+@api_access()
 def list_editions(request):
     if not request.user.is_superuser and not request_presenter_show(request):
         return JsonResponse({"error": "Presenter assignment required."}, status=403)
@@ -160,18 +171,22 @@ def list_editions(request):
     if show.is_archived:
         # Archived shows remain visible read-only.
         pass
-    editions = list(EligibleEdition.objects.filter(
+    available = (EligibleEdition.objects.filter(
         station=show.station, chart_show=show
     ).select_related("chart_show", "prepared_by", "approved_by")
-        .order_by("-chart_date", "-id")[:40])
+        .order_by("-chart_date", "-id"))
+    editions = list(available[:40])
     requested = request.GET.get("edition_id", "")
-    if requested and not requested.isdigit():
+    if requested and (not requested.isascii() or not requested.isdecimal() or len(requested) > 18):
         raise ValueError("Invalid edition ID.")
     chosen = next((e for e in editions if e.pk == int(requested)), None) if requested else (
         editions[0] if editions else None
     )
     if requested and not chosen:
-        raise ValueError("Candidate list not found.")
+        chosen = available.filter(pk=int(requested)).first()
+        if not chosen:
+            raise ValueError("Candidate list not found.")
+        editions.append(chosen)
     next_chart_date = _next_edition_date(show) if not show.is_archived else None
     payload = {
         "station": show.station, "chart_show_id": show.pk,
@@ -180,7 +195,8 @@ def list_editions(request):
         "kind": show.kind,
         "suggested_chart_date": str(next_chart_date) if next_chart_date else None,
         "eligibility_enforced": show.eligibility_enforced,
-        "is_admin": request.user.is_superuser,
+        "is_admin": request.user.is_superuser and not hasattr(request, "workspace_show"),
+        "can_publish": _permitted(request, "publish_eligible") and not show.is_archived,
         "can_prepare": _permitted(request) and not show.is_archived,
         "can_create": _permitted(request) and not show.is_archived and bool(next_chart_date),
         "editions": [_serialize(e) for e in editions],
@@ -319,7 +335,7 @@ def submit_edition(request):
     Keep the historical 'locked' database value and approved_* columns for
     compatibility with existing chart queries and deployed installations.
     """
-    if not _permitted(request):
+    if not _permitted(request, "publish_eligible"):
         return JsonResponse({"error": "Presenter assignment required."}, status=403)
     data = json.loads(request.body)
     edition_id = data.get("edition_id")

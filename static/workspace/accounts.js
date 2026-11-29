@@ -18,7 +18,7 @@
   for (const input of privileges) input.addEventListener("change", () => { presetStatus.textContent = ""; });
   document.getElementById("read-only-account").addEventListener("click", () => {
     for (const input of privileges) {
-      input.checked = ["archives", "incoming"].includes(input.value);
+      input.checked = ["archives", "incoming", "catalogue"].includes(input.value) || input.value.startsWith("view_");
     }
     presetStatus.textContent = "Read-only privileges selected.";
   });
