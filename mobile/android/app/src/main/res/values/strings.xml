@@ -2,7 +2,6 @@
 <resources>
     <string name="app_name">AirVote</string>
     <string name="connection_settings">Connection settings</string>
-    <string name="reload">Reload</string>
     <string name="cancel">Cancel</string>
     <string name="connect">Connect securely</string>
     <string name="retry">Retry connection</string>

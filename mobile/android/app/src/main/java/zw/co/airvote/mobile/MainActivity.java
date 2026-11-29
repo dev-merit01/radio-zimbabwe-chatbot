@@ -60,6 +60,12 @@ public final class MainActivity extends Activity {
     private boolean connecting = false;
     private boolean pageLoadFailed = false;
     private Screen screen = Screen.SETUP;
+    private boolean resumed;
+    private final Runnable reconnect = () -> {
+        if (resumed && screen == Screen.ERROR && retryOrigin != null && !connecting) {
+            verifyAndOpen(retryOrigin);
+        }
+    };
     private ValueCallback<Uri[]> fileCallback;
 
     @Override
@@ -213,19 +219,8 @@ public final class MainActivity extends Activity {
 
     private void showOptions(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 1, 0, getString(R.string.reload));
         menu.getMenu().add(0, 2, 1, getString(R.string.connection_settings));
         menu.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == 1) {
-                if (trustedOrigin == null || screen != Screen.WEB) {
-                    String saved = getPreferences(MODE_PRIVATE).getString(KEY_SERVER, "");
-                    if (saved.isEmpty()) showSetup();
-                    else verifyAndOpen(saved);
-                } else {
-                    webView.reload();
-                }
-                return true;
-            }
             if (item.getItemId() == 2) {
                 showSetup();
                 return true;
@@ -305,7 +300,7 @@ public final class MainActivity extends Activity {
             DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
             String guessed = URLUtil.guessFileName(url, contentDisposition, mimeType);
             String filename = guessed.replaceAll("[^a-zA-Z0-9._-]", "_");
-            if (filename.isEmpty() || ".".equals(filename) || "..".equals(filename)) filename = "airvote-export.csv";
+            if (filename.isEmpty() || ".".equals(filename) || "..".equals(filename)) filename = "airvote-chart.xlsx";
             request.setTitle(filename);
             request.setDescription("AirVote authorised export");
             request.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
@@ -336,10 +331,26 @@ public final class MainActivity extends Activity {
 
     private void show(Screen next) {
         screen = next;
+        webView.removeCallbacks(reconnect);
+        if (next == Screen.ERROR && resumed) webView.postDelayed(reconnect, 30000);
         setupPanel.setVisibility(next == Screen.SETUP ? View.VISIBLE : View.GONE);
         loadingPanel.setVisibility(next == Screen.LOADING ? View.VISIBLE : View.GONE);
         errorPanel.setVisibility(next == Screen.ERROR ? View.VISIBLE : View.GONE);
         webView.setVisibility(next == Screen.WEB ? View.VISIBLE : View.GONE);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        resumed = true;
+        if (screen == Screen.ERROR) webView.postDelayed(reconnect, 1000);
+    }
+
+    @Override
+    protected void onPause() {
+        resumed = false;
+        webView.removeCallbacks(reconnect);
+        super.onPause();
     }
 
     @Override
