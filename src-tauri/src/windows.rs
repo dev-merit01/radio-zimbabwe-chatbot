@@ -147,14 +147,16 @@ async fn connect_server(
         .on_download(move |webview, event| {
             match event {
                 DownloadEvent::Requested { url, destination } => {
-                    if !allowed_navigation(&download_origin, &url) || url.path() != "/api/workspace/export" {
+                    let chart_export = url.path() == "/api/workspace/export"
+                        || (url.path() == "/accounts/staff/" && url.query_pairs().any(|(k, v)| k == "export" && v == "1"));
+                    if !allowed_navigation(&download_origin, &url) || !chart_export {
                         return false;
                     }
-                    // Reserve a unique CSV filename in Downloads. Avoid a blocking
+                    // Reserve a unique workbook filename in Downloads. Avoid a blocking
                     // save dialog on WebView2's UI callback thread.
                     let reserved = webview.app_handle().path().download_dir().ok()
                         .and_then(|directory| tempfile::Builder::new()
-                            .prefix("airvote-chart-").suffix(".csv")
+                            .prefix("airvote-chart-").suffix(".xlsx")
                             .tempfile_in(directory).ok())
                         .and_then(|file| file.keep().ok());
                     if let Some((file, path)) = reserved {
@@ -337,7 +339,6 @@ pub fn run() {
             }
             let connection = SubmenuBuilder::new(app, "Application")
                 .text("connection", "Connection settings…")
-                .text("reload", "Reload workspace")
                 .separator()
                 .text("quit", "Exit")
                 .build()?;
@@ -354,7 +355,6 @@ pub fn run() {
                 .text("nav_view_catalogue", "Song catalogue")
                 .text("nav_view_archives", "Chart archives")
                 .separator()
-                .text("view_reload", "Refresh workspace")
                 .text("view_fullscreen", "Toggle full screen")
                 .build()?;
             let stations = SubmenuBuilder::new(app, "Stations")
@@ -427,11 +427,6 @@ pub fn run() {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "connection" => show_setup(app),
             "check_updates" => check_for_updates(app, true),
-            "reload" | "view_reload" => {
-                if let Some(window) = app.get_webview_window("workspace") {
-                    let _ = window.reload();
-                }
-            }
             "view_fullscreen" => {
                 if let Some(window) = app.get_webview_window("workspace") {
                     if let Ok(fullscreen) = window.is_fullscreen() {

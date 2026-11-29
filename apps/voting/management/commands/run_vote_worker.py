@@ -1,3 +1,4 @@
+import logging
 import os
 import socket
 import time
@@ -7,6 +8,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection
 from django.utils import timezone
 
+from apps.charts.auto_archive import archive_closed_shows
 from apps.voting.models import InboundEvent, OutboundMessage, VoteJob, WorkerHeartbeat
 from apps.voting.worker import run_one
 
@@ -61,6 +63,7 @@ class Command(BaseCommand):
             else [queues[options["queue"]]]
         )
         self.stdout.write("Version 2 worker running. Ctrl+C to stop.")
+        next_archive_check = 0
         try:
             while True:
                 WorkerHeartbeat.objects.update_or_create(
@@ -73,6 +76,12 @@ class Command(BaseCommand):
                         if not run_one(model):
                             break
                         work = True
+                if options["queue"] in ("all", "matching") and time.monotonic() >= next_archive_check:
+                    try:
+                        archive_closed_shows()
+                    except Exception:
+                        logging.getLogger(__name__).exception("Automatic chart archiving will retry")
+                    next_archive_check = time.monotonic() + 30
                 if options["once"]:
                     return
                 if not work:

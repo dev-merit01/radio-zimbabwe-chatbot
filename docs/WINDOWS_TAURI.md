@@ -38,9 +38,9 @@ the central voting system.
 4. For a local trial or an alternate station service, use **Application →
    Connection settings** to configure its server. The local trial uses
    `http://127.0.0.1:8000` after starting `start-local.cmd`.
-5. Use **Reload workspace** after restoring connectivity. Closing the main
+5. The workspace reconnects automatically when connectivity returns. Closing the main
    window exits the app; launching a second copy focuses the existing instance.
-6. CSV exports save under unique filenames in the user's Downloads folder and
+6. Excel exports save under unique filenames in the user's Downloads folder and
    show a completion message. Export URLs remain authenticated by the webview's
    staff session. Existing files are not overwritten.
 
@@ -135,7 +135,7 @@ Before distribution:
    and browser CI jobs, for the exact commit being distributed.
 2. Install on a clean Windows 10 and Windows 11 x64 machine, including a machine
    without WebView2. Confirm runtime installation, shortcuts and uninstall.
-3. Check first launch, sign-in, second-instance focus, resizing, CSV download,
+3. Check first launch, sign-in, second-instance focus, resizing, Excel download,
    network loss/recovery, invalid certificates, changing servers, exit and relaunch.
 4. Verify the remote workspace cannot invoke native setup commands, browse to
    another origin, or launch the system browser.

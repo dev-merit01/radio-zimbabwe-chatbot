@@ -203,9 +203,9 @@ const assert = require("node:assert/strict");
   await page.locator('nav [data-page="overview"]').click();
   await page.locator('#page-content[aria-busy="false"]').waitFor();
   const downloadPromise = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Export CSV", exact: true }).click();
+  await page.getByRole("link", { name: "Save Excel sheet", exact: true }).click();
   const download = await downloadPromise;
-  assert.ok(download.suggestedFilename().endsWith(".csv"));
+  assert.ok(download.suggestedFilename().endsWith(".xlsx"));
   await page.locator('nav [data-page="incoming"]').click();
   await page.locator('#page-content[aria-busy="false"]').waitFor();
   const voteSearch = page.getByRole("searchbox", { name: "Search records" });
@@ -336,7 +336,7 @@ const assert = require("node:assert/strict");
   assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
   assert.deepEqual(errors, []);
   console.log(
-    "Browser checks passed: login, seven sections, add/verify/merge search, CSV, offline/reconnect and mobile layout.",
+    "Browser checks passed: login, seven sections, add/verify/merge search, Excel, offline/reconnect and mobile layout.",
   );
   await browser.close();
 })().catch((e) => {

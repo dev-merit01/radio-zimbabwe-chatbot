@@ -1028,7 +1028,7 @@
                     {% endif %}
                     <button id="btn-export" class="pill-button" style="display: none;">
                         <span class="icon">⬇</span>
-                        Export CSV
+                        Save Excel sheet
                     </button>
                 </div>
             </header>
@@ -1152,6 +1152,10 @@
             lastUpdatedLabel: document.getElementById('last-updated-label'),
             monthList: document.getElementById('month-list'),
             dateList: document.getElementById('date-list'),
+            archiveMonthLabel: document.getElementById('archive-month-label'),
+            archivesLoading: document.getElementById('archives-loading'),
+            archivesEmpty: document.getElementById('archives-empty'),
+            archivesGrid: document.getElementById('archives-grid'),
         };
 
         let currentLimit = 20;
@@ -1313,7 +1317,7 @@
                 currentYear = data.year || currentYear;
                 els.sidebarSeason.textContent = `${currentYear} Season`;
 
-                const suffix = currentLimit === 20 ? 'Top 20' : 'Top 50';
+                const suffix = 'Top ' + currentLimit;
                 els.panelSubtitle.textContent = `${suffix} · weighted listener voting`;
 
                 renderChartList(chartData, els.search.value);
@@ -1349,7 +1353,9 @@
 
                 els.archivesLoading.style.display = 'none';
 
-                const now = new Date();
+                setActiveMonth(new Date().getMonth());
+            } catch {
+                archivesLoaded = false;
                 els.archivesLoading.style.display = 'none';
                 els.archivesEmpty.style.display = 'block';
                 els.archivesEmpty.textContent = 'Unable to load archives.';
@@ -1357,36 +1363,31 @@
         }
 
         function setActiveMonth(monthIndex) {
-            const monthItems = els.monthList.querySelectorAll('.sidebar-month');
-            monthItems.forEach(item => {
+            els.monthList.querySelectorAll('.sidebar-month').forEach(item => {
                 item.classList.toggle('active', Number(item.dataset.month) === monthIndex);
             });
-                                // sort charts in each month by week_end (Saturday) ascending
-                                Object.keys(archivesByMonth).forEach(m => {
-                                    archivesByMonth[m].sort((a, b) => {
-                                        const da = new Date((a.week_end || a.week_start) + 'T00:00:00');
-                                        const db = new Date((b.week_end || b.week_start) + 'T00:00:00');
-                                        return da - db;
-                                    });
-                                });
-                'January', 'February', 'March', 'April', 'May', 'June',
-                'July', 'August', 'September', 'October', 'November', 'December',
-            ];
-            els.archiveMonthLabel.textContent = monthNames[monthIndex];
-
+            els.archiveMonthLabel.textContent = new Date(currentYear, monthIndex, 1)
+                .toLocaleString('en-ZA', {month: 'long'});
             const charts = archivesByMonth[monthIndex] || [];
-                els.archivesEmpty.style.display = 'block';
-                els.archivesEmpty.innerHTML = '<div class="state-icon">📁</div><p>No charts for this month yet.</p>';
-                return;
+            els.archivesEmpty.style.display = charts.length ? 'none' : 'block';
+            els.archivesGrid.style.display = charts.length ? 'grid' : 'none';
+            els.archivesGrid.replaceChildren();
+            els.dateList.replaceChildren();
+            for (const chart of charts) {
+                const entry = document.createElement('li');
+                entry.className = 'sidebar-date';
+                entry.dataset.chartId = chart.id;
+                entry.textContent = formatDate(chart.week_end);
+                els.dateList.append(entry);
+                const button = document.createElement('button');
+                button.className = 'archive-card';
+                button.textContent = entry.textContent;
+                button.addEventListener('click', () => loadArchiveChart(chart.id));
+                els.archivesGrid.append(button);
             }
+        }
 
-            els.archivesEmpty.style.display = 'none';
-            els.archivesGrid.style.display = 'grid';
-
-                                ${chart.is_year_end ? '<span class="archive-pill">Year end</span>' : ''}
-            const blob = new Blob([csv], { type: 'text/csv' });
-
-                        async function loadArchiveChart(id) {
+        async function loadArchiveChart(id) {
                             try {
                                 currentMode = 'archive';
                                 currentArchiveId = id;
@@ -1431,7 +1432,7 @@
                                 els.heroDate.textContent = formatDate(c.week_end || c.week_start);
                                 els.lastUpdatedLabel.textContent = 'archive chart';
 
-                                const suffix = currentLimit === 20 ? 'Top 20' : 'Top 50';
+                                const suffix = 'Top ' + currentLimit;
                                 els.panelSubtitle.textContent = `${suffix} · archive chart for week ${c.week_number}, ${c.year}`;
 
                                 renderChartList(chartData, els.search.value);
@@ -1442,24 +1443,16 @@
                                 els.stateError.textContent = 'Failed to load archived chart.';
                             }
                         }
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `Radio_Zimbabwe_Chart_${new Date().toISOString().slice(0, 10)}.csv`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
+        function saveExcel() {
+            const params = new URLSearchParams(currentArchiveId
+                ? {archive: currentArchiveId} : {limit: currentLimit});
+            window.location.assign(API_BASE + "/workspace/export?" + params);
         }
 
         els.btnExpand.addEventListener('click', () => {
-            if (currentLimit === 20) {
-                currentLimit = 50;
-                els.btnExpand.textContent = 'Collapse to 20';
-            } else {
-                currentLimit = 20;
-                els.btnExpand.textContent = 'Expand to 50';
-            }
+            currentLimit = currentLimit === 20 ? 50 : currentLimit === 50 ? 100 : 20;
+            els.btnExpand.textContent = currentLimit === 20 ? 'Expand to 50'
+                : currentLimit === 50 ? 'Expand to 100' : 'Collapse to 20';
             if (currentMode === 'archive' && currentArchiveId) {
                 loadArchiveChart(currentArchiveId);
             } else {
@@ -1468,7 +1461,7 @@
         });
 
 
-        els.btnExport.addEventListener('click', exportCsv);
+        els.btnExport.addEventListener('click', saveExcel);
 
         els.search.addEventListener('input', () => {
             renderChartList(chartData, els.search.value);

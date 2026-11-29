@@ -46,7 +46,7 @@ colour-blind presenters and viewers are not dependent on colour alone.
    of the exact prior edition used. Those saved values do not change when
    votes or shortlists subsequently change.
 5. Open **Chart archives → View chart** to see the archived movement,
-   or **Export CSV** to download rank, title, artist, verified votes,
+   or **Save Excel sheet** to download rank, title, artist, verified votes,
    optional weighted points, previous position, signed change and
    movement status. A previous position of #2 and change +1 must never
    be silently rewritten.

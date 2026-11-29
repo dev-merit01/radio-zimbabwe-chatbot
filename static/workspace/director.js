@@ -13,13 +13,17 @@
   });
   // Refresh read-only panels without disturbing programme editors or keyboard focus.
   if (!document.getElementById("report-body") || document.getElementById("scoped-eligible-editor")) return;
-  const url = new URL(location.href);
-  if (url.searchParams.has("archive") || url.searchParams.has("page") ||
-      document.querySelector('#report-body form[method="post"]')) return;
+  const dirty = new WeakSet();
+  document.addEventListener("input", event => {
+    const panel = event.target.closest("#report-body");
+    if (panel && event.target.closest("form")) dirty.add(panel);
+  });
+  const editing = panel => dirty.has(panel) || panel.contains(document.activeElement) ||
+    panel.querySelector("details[open], dialog[open]");
   let pending = false;
-  setInterval(async () => {
+  async function refresh() {
     const body = document.getElementById("report-body");
-    if (pending || document.hidden || body.contains(document.activeElement)) return;
+    if (pending || document.hidden || editing(body)) return;
     pending = true;
     try {
       const response = await fetch(location.href, {headers: {"X-AirVote-Fragment": "report"}, cache: "no-store"});
@@ -30,7 +34,7 @@
       }
       const content = new DOMParser().parseFromString(await response.text(), "text/html");
       const next = content.getElementById("report-body");
-      if (next && !body.contains(document.activeElement)) {
+      if (next && !editing(body) && !document.hidden) {
         const badge = document.getElementById("workspace-queue-count");
         if (badge && next.dataset.queueCount === undefined) { location.reload(); return; }
         if (badge) badge.textContent = next.dataset.queueCount;
@@ -38,5 +42,8 @@
       }
     } catch { window.dispatchEvent(new Event("airvote-connection-failure")); }
     finally { pending = false; }
-  }, 30000);
+  }
+  setInterval(refresh, 30000);
+  document.addEventListener("visibilitychange", refresh);
+  window.addEventListener("online", refresh);
 })();

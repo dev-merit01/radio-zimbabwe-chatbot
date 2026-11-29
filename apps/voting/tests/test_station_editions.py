@@ -1,3 +1,5 @@
+from io import BytesIO
+from openpyxl import load_workbook
 from datetime import date
 from unittest.mock import patch
 
@@ -252,7 +254,7 @@ class StationEditionTests(TestCase):
             for data in [
                 {"chart_date": "2026-09-26"},
                 {"chart_date": "2026-09-18"},
-                {"chart_date": "2026-09-19", "size": 100},
+                {"chart_date": "2026-09-19", "size": 101},
                 {"chart_date": "2026-09-19", "kind": "year_end", "size": 50},
                 {"chart_date": "not-a-date"},
             ]:
@@ -285,7 +287,7 @@ class StationEditionTests(TestCase):
         self.assertFalse(WeeklyChart.objects.exists())
 
     @patch("django.utils.timezone.localdate", return_value=date(2026, 9, 19))
-    def test_top_twenty_fifty_and_csv_match(self, _):
+    def test_chart_depth_and_workbook_match(self, _):
         for i in range(55):
             song = CleanedSong.objects.create(
                 station="radio_zimbabwe",
@@ -312,10 +314,9 @@ class StationEditionTests(TestCase):
             rows = self.client.get(f"/api/chart/today?limit={size}").json()["top100"]
             self.assertEqual(len(rows), size)
             self.assertEqual(rows[0]["title"], "54")
-            csv = self.client.get(f"/api/workspace/export?limit={size}").content.decode(
-                "utf-8-sig"
-            )
-            self.assertEqual(len(csv.splitlines()), size + 1)
+            response = self.client.get(f"/api/workspace/export?limit={size}")
+            sheet = load_workbook(BytesIO(response.content)).active
+            self.assertEqual(sheet.max_row, size + 1)
         archive, _ = publish_edition(
             "radio_zimbabwe", date(2026, 9, 19), self.admin, 20
         )

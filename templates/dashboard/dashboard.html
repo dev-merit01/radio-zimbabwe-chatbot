@@ -1169,7 +1169,7 @@
                         <div>
                             <button class="btn-primary" id="export-btn" style="display: none;">
                                 <span>⬇</span>
-                                <span>Export CSV</span>
+                                <span>Save Excel sheet</span>
                             </button>
                         </div>
                     </div>
@@ -1258,7 +1258,7 @@
             }
             
             document.getElementById('expand-btn').addEventListener('click', toggleExpand);
-            document.getElementById('export-btn').addEventListener('click', exportCSV);
+            document.getElementById('export-btn').addEventListener('click', saveExcel);
             document.getElementById('search-input').addEventListener('input', handleSearch);
             
             // Combined click handler for months and dates (event delegation)
@@ -1647,8 +1647,8 @@
         }
 
         function toggleExpand() {
-            currentLimit = currentLimit === 20 ? 50 : 20;
-            document.getElementById('expand-text').textContent = currentLimit === 20 ? 'Expand to 50' : 'Collapse to 20';
+            currentLimit = currentLimit === 20 ? 50 : currentLimit === 50 ? 100 : 20;
+            document.getElementById('expand-text').textContent = currentLimit === 20 ? 'Expand to 50' : currentLimit === 50 ? 'Expand to 100' : 'Collapse to 20';
             document.getElementById('chart-size').textContent = currentLimit;
             
             // Update panel subtitle with new limit
@@ -1657,7 +1657,7 @@
             }
             
             // Update panel footer
-            document.getElementById('panel-footer').textContent = `Showing Top ${currentLimit} • Tap "${currentLimit === 20 ? '50' : '20'}" to ${currentLimit === 20 ? 'expand' : 'collapse'}`;
+            document.getElementById('panel-footer').textContent = `Showing Top ${currentLimit}`;
             
             if (currentMode === 'live') {
                 loadCurrentChart();
@@ -1701,27 +1701,10 @@
             document.body.style.overflow = '';
         }
 
-        function exportCSV() {
-            const rows = [['Rank', 'Title', 'Artist', 'Votes']];
-            chartData.slice(0, currentLimit).forEach(song => {
-                rows.push([
-                    song.rank,
-                    song.title,
-                    song.artists,
-                    (song.count * 8) || song.count || 0
-                ]);
-            });
-            
-            const csv = rows.map(row => row.map(cell => `"${cell}"`).join(',')).join('\n');
-            const blob = new Blob([csv], { type: 'text/csv' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `radio-zimbabwe-chart-${new Date().toISOString().slice(0, 10)}.csv`;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
+        function saveExcel() {
+            const params = new URLSearchParams(currentArchiveId
+                ? {archive: currentArchiveId} : {limit: currentLimit});
+            window.location.assign(API_BASE + "/workspace/export?" + params);
         }
 
         function showLoading() {

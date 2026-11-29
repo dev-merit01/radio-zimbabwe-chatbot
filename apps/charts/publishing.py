@@ -33,8 +33,8 @@ def publish_week(station, start, actor, size=20):
 
 
 def publish_edition(station, chart_date, actor, size=20, kind="weekly", chart_show=None):
-    if size not in (10, 20, 40, 50):
-        raise ValueError("Choose Top 10, 20, 40 or 50.")
+    if type(size) is not int or not 1 <= size <= 100:
+        raise ValueError("Choose an official chart size between 1 and 100.")
     if chart_date > timezone.localdate():
         raise ValueError("Cannot save a chart for a future date.")
     show = chart_show or legacy_show(station)
@@ -73,7 +73,8 @@ def publish_edition(station, chart_date, actor, size=20, kind="weekly", chart_sh
     )
 
 
-def _publish(station, start, end, actor, size, chart_date=None, year_end=False, chart_show=None):
+def _publish(station, start, end, actor, size, chart_date=None, year_end=False, chart_show=None,
+             closed_at=None):
     show = chart_show or legacy_show(station)
     if show.station != station:
         raise ValueError("Chart show does not belong to this station.")
@@ -109,6 +110,12 @@ def _publish(station, start, end, actor, size, chart_date=None, year_end=False, 
             # Historical or manually created events may predate the show FK.
             event_scope |= Q(chart_show__isnull=True)
             job_scope |= Q(vote__chart_show__isnull=True)
+        flag_scope = Q()
+        if closed_at is not None:
+            event_scope &= Q(received_at__lt=closed_at)
+            flag_scope &= Q(received_at__lt=closed_at)
+            job_scope &= (Q(vote__receipt__received_at__lt=closed_at) |
+                          Q(vote__receipt__isnull=True, vote__created_at__lt=closed_at))
         if (
             InboundEvent.objects.filter(
                 event_scope, station=station,
@@ -121,7 +128,7 @@ def _publish(station, start, end, actor, size, chart_date=None, year_end=False, 
                 state__in=unfinished,
             ).exists()
             or SuspectedSpamVote.objects.filter(
-                station=station, chart_show=show, state="pending",
+                flag_scope, station=station, chart_show=show, state="pending",
                 received_at__date__range=(start, end),
             ).exists()
         ):
@@ -145,11 +152,11 @@ def _publish(station, start, end, actor, size, chart_date=None, year_end=False, 
             unique_songs = songs.count()
             totals = [(song, song.n) for song in songs[:size]]
         else:
-            counts = counts_for_show(show, start, end)
+            counts = counts_for_show(show, start, end, closed_at=closed_at)
             total_votes = sum(counts.values())
             unique_songs = len(counts)
-            totals = ranked_songs(show, start, end, size)
-        if not totals:
+            totals = ranked_songs(show, start, end, size, counts=counts)
+        if not totals and closed_at is None:
             raise ValueError("No verified votes exist for that chart show and period.")
 
         previous = previous_published_chart(
@@ -213,7 +220,7 @@ def _publish(station, start, end, actor, size, chart_date=None, year_end=False, 
         ReviewAudit.objects.create(
             station=station, actor=actor, action="publish",
             details={
-                "chart_id": chart.id, "chart_show_id": show.pk,
+                "automatic": closed_at is not None, "chart_id": chart.id, "chart_show_id": show.pk,
                 "week_start": str(start), "end": str(end),
                 "size": size, "kind": "year_end" if year_end else "weekly",
                 "comparison_chart_id": previous.pk if previous else None,
