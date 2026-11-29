@@ -105,12 +105,12 @@ class DistinctiveTitleOnlyTests(TestCase):
         )
         self.assertFalse(distinctive_title_prefix("Bhura", "Bhura Dhanzi"))
 
-    def test_wrong_version_or_station_does_not_qualify(self):
+    def test_wrong_version_or_company_does_not_qualify(self):
         self.assertFalse(
             ranked_candidates("radio_zimbabwe", "Unknown Artist", "Ndakainamatira Live")
         )
         self.assertFalse(
-            ranked_candidates("national_fm", "Unknown Artist", "Ndakainamatira")
+            ranked_candidates("separate_station", "Unknown Artist", "Ndakainamatira")
         )
 
     def test_pending_historical_vote_retries_and_maps_once(self):

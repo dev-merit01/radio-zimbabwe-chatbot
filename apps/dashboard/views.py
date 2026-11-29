@@ -1,3 +1,4 @@
+from apps.voting.shared_catalogue import catalogue_stations
 from apps.voting.presentation import music_name
 from django.http import JsonResponse
 from django.shortcuts import render
@@ -147,7 +148,7 @@ def chart_today(request):
 
     # Get votes for the current week only (station-scoped)
     cleaned_songs = (
-        CleanedSong.objects.filter(station=station, status="verified")
+        CleanedSong.objects.filter(station__in=catalogue_stations(station), status="verified")
         .annotate(
             week_votes=Sum(
                 "cleanedsongtally__count",

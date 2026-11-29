@@ -4,6 +4,7 @@ from datetime import date
 from celery import shared_task
 from django.db.models import Sum
 from django.utils import timezone
+from apps.voting.shared_catalogue import catalogue_stations
 from apps.accounts.models import station_exists
 from apps.voting.models import CleanedSongTally
 from apps.voting.pipeline import rebuild_tallies
@@ -31,7 +32,7 @@ def compute_weekly_chart(station=None):
     totals = (
         CleanedSongTally.objects.filter(
             station=station,
-            cleaned_song__station=station,
+            cleaned_song__station__in=catalogue_stations(station),
             cleaned_song__status="verified",
             date__range=(start, today),
         )

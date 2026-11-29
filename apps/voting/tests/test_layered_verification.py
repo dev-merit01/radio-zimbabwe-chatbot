@@ -149,11 +149,12 @@ class LayeredVoteVerificationTests(TestCase):
         self.assertEqual(vote.ai_status, "review")
         self.assertFalse(CleanedSongTally.objects.exists())
 
-    def test_cross_station_alias_is_not_available(self):
+    def test_alias_is_shared_only_with_sister_stations(self):
         SongAlias.objects.create(
             station="radio_zimbabwe", song=self.song, kind="full",
             value="Hule Bhur", is_approved=True,
         )
-        self.assertFalse(ranked_candidates("national_fm", "Unknown Artist", "Hule Bhur"))
+        self.assertTrue(ranked_candidates("national_fm", "Unknown Artist", "Hule Bhur"))
+        self.assertFalse(ranked_candidates("separate_station", "Unknown Artist", "Hule Bhur"))
         self.assertEqual(normalise("Beyoncé"), "beyonce")
 

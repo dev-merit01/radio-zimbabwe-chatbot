@@ -7,6 +7,28 @@ from apps.voting.services import VotingService
 
 @override_settings(VOTING_DAILY_LIMIT=5, ALLOW_REPEAT_SONG=False)
 class TestConcurrentIntake(TransactionTestCase):
+    def test_sister_stations_import_the_same_song_concurrently(self):
+        if connection.vendor != "postgresql":
+            self.skipTest("Requires PostgreSQL row locks.")
+        from apps.licensing.models import BroadcastCompany, CompanyStation
+        from apps.voting.catalogue_additions import add_verified
+
+        company = BroadcastCompany.objects.create(slug="shared-test", name="Shared broadcaster")
+        stations = ["power_fm", "central_radio"]
+        for station in stations:
+            CompanyStation.objects.update_or_create(station_slug=station, defaults={"company": company})
+
+        def upload(station):
+            close_old_connections()
+            try:
+                return len(add_verified(station, None, [("Artist", "Recording")], source="excel"))
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sum(pool.map(upload, stations)), 1)
+        self.assertEqual(CleanedSong.objects.filter(artist="Artist", title="Recording").count(), 1)
+
     def test_one_listener_cannot_race_past_daily_limit(self):
         if connection.vendor != "postgresql":
             self.skipTest("Requires real PostgreSQL row locking; exercised in CI.")

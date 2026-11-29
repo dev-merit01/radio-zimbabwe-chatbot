@@ -49,7 +49,7 @@ separately.
 
 - Station from authenticated Bird receiving number; programme from the
   case-insensitive code configured within that station.
-- Matching and verification use the existing station's verified song catalogue
+- Matching and verification use the broadcaster’s shared verified song catalogue
   and shared OpenAI API; a vote cannot bypass AI via a programme code.
 - Programme votes, listener limits, rankings and published archives are isolated.
 - The Historical chart retains the original station-wide tallies. New
@@ -80,7 +80,5 @@ separately.
 
 ## Deferred features
 
-Programme-specific gospel/genre eligibility allowlists, polished PDF and XLSX
-exports and network-wide AI-cost reporting are optional later enhancements.
-Do not mistake the station's shared verified catalogue for a genre-restricted
-programme catalogue until an eligibility feature is implemented.
+Network-wide AI-cost reporting is an optional later enhancement.
+Each programme can publish its own eligible song list from the shared catalogue.

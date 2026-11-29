@@ -124,8 +124,18 @@ class EveryVoteAiTests(TestCase):
         self.assertEqual(vote.ai_status, "approved")
         self.assertEqual(CleanedSongTally.objects.get(cleaned_song=song).count, 1)
 
-    def test_foreign_station_song_id_never_counts(self):
-        other = self.song(station="national_fm")
+    def test_power_fm_recording_counts_only_at_the_voting_station(self):
+        song = self.song(station="power_fm")
+        vote = self.vote(station="central_radio")
+        with patch("apps.voting.ai.match_vote_with_llm", return_value=self.approval(song)):
+            process_vote(vote)
+        vote.refresh_from_db()
+        self.assertEqual(vote.ai_status, "approved")
+        self.assertEqual(CleanedSongTally.objects.get().station, "central_radio")
+        self.assertEqual(MatchKeyMapping.objects.get(station="central_radio").cleaned_song_id, song.pk)
+
+    def test_foreign_company_song_id_never_counts(self):
+        other = self.song(station="separate_station")
         vote = self.vote(text="Example Artist - Morning Sunshine")
         with patch("apps.voting.ai.match_vote_with_llm",
                    return_value=self.approval(other)) as ai:

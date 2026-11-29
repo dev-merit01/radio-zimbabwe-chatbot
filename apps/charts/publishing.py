@@ -5,6 +5,7 @@ from django.db import transaction
 from django.db.models import Min, Sum, Q
 from django.utils import timezone
 
+from apps.voting.shared_catalogue import catalogue_stations
 from apps.charts.routing import legacy_show
 from apps.charts.periods import campaign_local_dates
 from apps.charts.multiplier import station_multiplier
@@ -140,7 +141,7 @@ def _publish(station, start, end, actor, size, chart_date=None, year_end=False, 
             rebuild_tallies(station, date_range=(start, end))
             songs = (
                 CleanedSong.objects.filter(
-                    station=station, status="verified",
+                    station__in=catalogue_stations(station), status="verified",
                     cleanedsongtally__station=station,
                     cleanedsongtally__date__range=(start, end),
                 )

@@ -10,6 +10,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
+from apps.voting.shared_catalogue import available_songs, lock_catalogue
 from apps.accounts.models import station_choices
 from apps.voting.models import CleanedSong, ReviewAudit
 from apps.voting.pipeline import lock_station
@@ -57,6 +58,7 @@ class Command(BaseCommand):
         stations = [slug for slug, _ in station_choices(active_only=True)] if options['all_stations'] else [options['station']]
         for station in stations:
             with transaction.atomic():
+                lock_catalogue(station)
                 lock_station(station)
                 previous = ReviewAudit.objects.filter(
                     station=station, action='verified_seed', details__batch_id=batch,
@@ -66,7 +68,7 @@ class Command(BaseCommand):
                         raise CommandError('Previously imported batch changed; use a new reviewed batch')
                     self.stdout.write(f'{station}: batch already imported; no changes')
                     continue
-                existing = list(CleanedSong.objects.filter(station=station))
+                existing = list(available_songs(station))
                 by_key = {}
                 by_spotify = {}
                 names = set()

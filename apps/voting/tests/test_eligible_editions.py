@@ -537,6 +537,23 @@ class PresenterEligibleEditionsTests(TestCase):
         )
         self.assertEqual(gospel_counts, {self.song.pk: 1})
 
+    def test_shared_recording_respects_each_published_shortlist_and_chart(self):
+        from apps.accounts.staff_reporting import counted_votes
+
+        self.song.station = "power_fm"
+        self.song.save(update_fields=["station"])
+        self.outsider.station = "power_fm"
+        self.outsider.save(update_fields=["station"])
+        edition = self.published_edition()
+        self.raw_vote(self.song, "local-listener")
+        self.raw_vote(self.outsider, "nomination")
+        self.raw_vote(self.song, "power-listener", self.power)
+        dates = edition.voting_start, edition.voting_end
+        self.assertEqual(counts_for_show(self.saturday, *dates), {self.song.pk: 1})
+        self.assertEqual(counts_for_show(self.power, *dates), {self.song.pk: 1})
+        self.assertEqual(counted_votes(RawVote.objects.filter(chart_show=self.saturday)).count(), 1)
+        self.assertEqual(self.post(f"songs/{self.song.pk}/review", {"action": "rejected"}).status_code, 400)
+
     def test_cross_show_and_cross_station_list_modification_denied(self):
         presenter = self.create_presenter()
         client = Client()
@@ -564,7 +581,7 @@ class PresenterEligibleEditionsTests(TestCase):
             canonical_name="Another - Track", status="verified",
         )
         self.assertEqual(
-            self.add_candidate(eid, power_song.pk, client).status_code, 400,
+            self.add_candidate(eid, power_song.pk, client).status_code, 200,
         )
 
     def test_presenter_proposal_preserves_multiple_featured_artists(self):

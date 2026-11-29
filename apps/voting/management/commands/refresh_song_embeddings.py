@@ -9,8 +9,9 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
+from apps.voting.shared_catalogue import verified_songs
 from apps.accounts.models import station_exists
-from apps.voting.models import CleanedSong, SongEmbedding
+from apps.voting.models import SongEmbedding
 from apps.voting.semantic_matching import embed_texts, embedding_text, fingerprint
 
 
@@ -41,13 +42,12 @@ class Command(BaseCommand):
         if not 1 <= limit <= 10000 or not 1 <= size <= 64:
             raise CommandError("limit must be 1..10000 and batch-size 1..64")
         songs = list(
-            CleanedSong.objects.filter(station=station, status="verified")
+            verified_songs(station)
             .only("pk", "station", "artist", "title").order_by("pk")[:limit]
         )
         old = {
             row.song_id: row
             for row in SongEmbedding.objects.filter(
-                station=station,
                 song_id__in=[song.pk for song in songs],
             ).only("song_id", "model", "text_fingerprint")
         }
@@ -73,7 +73,7 @@ class Command(BaseCommand):
                     SongEmbedding.objects.update_or_create(
                         song=song,
                         defaults={
-                            "station": station, "model": settings.OPENAI_EMBEDDING_MODEL,
+                            "station": song.station, "model": settings.OPENAI_EMBEDDING_MODEL,
                             "text_fingerprint": digest, "vector": vector,
                         },
                     )

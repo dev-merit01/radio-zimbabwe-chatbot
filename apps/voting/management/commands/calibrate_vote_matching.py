@@ -13,11 +13,12 @@ from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
+from apps.voting.shared_catalogue import verified_songs
 from apps.voting.calibration import (
     DEFAULTS, Thresholds, secondary_fuzzy_candidate,
 )
 from apps.voting.catalogue_matching import automatic_candidate, ranked_candidates, normalise
-from apps.voting.models import CleanedSong, MatchCalibration
+from apps.voting.models import MatchCalibration
 from apps.voting.services import parse_vote_input
 
 
@@ -48,9 +49,7 @@ def classify(rows, thresholds):
 def load_cases(path, station):
     catalogue = {
         normalise(row.canonical_name): row.pk
-        for row in CleanedSong.objects.filter(
-            station=station, status="verified",
-        ).only("id", "canonical_name")
+        for row in verified_songs(station).only("id", "canonical_name")
     }
     cases = []
     names = set()

@@ -10,6 +10,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.utils import timezone
 
+from apps.voting.shared_catalogue import catalogue_stations
 from .catalogue_matching import (
     automatic_candidate, normalise, ranked_candidates, variants,
 )
@@ -29,7 +30,7 @@ def reusable_song(vote):
             station=vote.station,
             normalised_text=spelling,
             expires_at__gt=timezone.now(),
-            song__station=vote.station,
+            song__station__in=catalogue_stations(vote.station),
             song__status="verified",
         )
         .first()

@@ -7,9 +7,7 @@ from typing import List, Dict
 
 from django.conf import settings
 
-from .models import (
-    CleanedSong,
-)
+from apps.voting.shared_catalogue import verified_songs
 from apps.accounts.models import Station
 
 logger = logging.getLogger(__name__)
@@ -176,7 +174,7 @@ def get_verified_songs_for_prompt(station: str = None) -> List[Dict]:
     if station is None:
         station = Station.RADIO_ZIMBABWE
 
-    songs = CleanedSong.objects.filter(station=station, status="verified").order_by(
+    songs = verified_songs(station).order_by(
         "artist", "title"
     )[:MAX_SONGS_IN_PROMPT]
 

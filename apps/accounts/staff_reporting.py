@@ -45,10 +45,17 @@ def counted_votes(raw):
     """One eligible, verified vote per chart/song/listener/day unless repeats are enabled."""
     mapping = MatchKeyMapping.objects.filter(
         station=OuterRef("station"),
-        cleaned_song__station=OuterRef("station"),
+
         match_key=OuterRef("match_key"),
         cleaned_song__status="verified",
     ).order_by()
+    # Validate both station slugs against the same broadcaster for shared recordings.
+    from apps.licensing.models import CompanyStation
+    owner = CompanyStation.objects.filter(station_slug=OuterRef("station")).values("company_id")
+    origin = CompanyStation.objects.filter(station_slug=OuterRef("cleaned_song__station")).values("company_id")
+    mapping = mapping.alias(local_owner=Subquery(owner[:1]), song_owner=Subquery(origin[:1])).filter(
+        Q(station=F("cleaned_song__station")) | Q(local_owner=F("song_owner"))
+    )
     eligible = (
         raw.filter(ai_status__in=("approved", "legacy"))
         .annotate(song_key=Subquery(mapping.values("cleaned_song_id")[:1]))

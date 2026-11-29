@@ -6,6 +6,7 @@ from zipfile import BadZipFile, ZipFile
 from django.db import transaction
 from openpyxl import load_workbook
 
+from apps.voting.shared_catalogue import available_songs, lock_catalogue
 from .artist_credits import combine_artist_credits
 from .models import CleanedSong, ReviewAudit
 from .pipeline import lock_station
@@ -27,7 +28,7 @@ def key(value):
 
 
 def station_songs(station):
-    return CleanedSong.objects.filter(station=station).order_by().values_list(
+    return available_songs(station).order_by().values_list(
         "artist", "title", "canonical_name"
     ).iterator()
 
@@ -110,6 +111,7 @@ def preview(station, rows):
 
 @transaction.atomic
 def add_verified(station, actor, songs, *, source):
+    lock_catalogue(station)
     lock_station(station)
     names = set()
     pairs = set()

@@ -5,8 +5,9 @@ from itertools import islice
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Count, OuterRef, Subquery, Sum
+from django.db.models import F, Q, Count, OuterRef, Subquery, Sum
 
+from apps.voting.shared_catalogue import catalogue_stations, lock_catalogue
 from .models import (
     CleanedSong,
     CleanedSongTally,
@@ -67,7 +68,7 @@ def rebuild_tallies(station, song_ids=None, date_range=None):
         lock_station(station)
         mapping_qs = MatchKeyMapping.objects.filter(
             station=station,
-            cleaned_song__station=station,
+            cleaned_song__station__in=catalogue_stations(station),
             cleaned_song__status="verified",
         )
         raw = RawSongTally.objects.filter(station=station)
@@ -131,7 +132,7 @@ def rebuild_tallies(station, song_ids=None, date_range=None):
 
 def update_song_tally(station, song_id, date):
     # Caller holds the station lock.
-    song = CleanedSong.objects.get(pk=song_id, station=station)
+    song = CleanedSong.objects.get(pk=song_id, station__in=catalogue_stations(station))
     keys = MatchKeyMapping.objects.filter(
         station=station, cleaned_song=song
     ).values_list("match_key", flat=True)
@@ -178,7 +179,7 @@ def process_vote(vote):
 
     station = vote.station
     mapping = MatchKeyMapping.objects.filter(
-        station=station, match_key=vote.match_key, cleaned_song__station=station
+        station=station, match_key=vote.match_key, cleaned_song__station__in=catalogue_stations(station)
     ).first()
     candidate = None
     decision = None
@@ -235,13 +236,13 @@ def process_vote(vote):
     with transaction.atomic():
         lock_station(station)
         mapping = MatchKeyMapping.objects.filter(
-            station=station, match_key=vote.match_key, cleaned_song__station=station
+            station=station, match_key=vote.match_key, cleaned_song__station__in=catalogue_stations(station)
         ).first()
         if not mapping:
             if candidate:
                 candidate = CleanedSong.objects.filter(
                     pk=candidate.pk,
-                    station=station,
+                    station__in=catalogue_stations(station),
                     status="verified",
                     artist=candidate.artist,
                     title=candidate.title,
@@ -376,7 +377,7 @@ def process_vote_with_ai(vote):
     control = options_for_station(station)
     mapping = MatchKeyMapping.objects.select_related("cleaned_song").filter(
         station=station, match_key=vote.match_key,
-        cleaned_song__station=station,
+        cleaned_song__station__in=catalogue_stations(station),
     ).first()
     ranked = ranked_candidates(
         station, vote.artist_normalized, vote.song_normalized,
@@ -390,8 +391,8 @@ def process_vote_with_ai(vote):
     # Store approved station-scoped aliases separately from model guesses.
     approved_aliases = {}
     for row in SongAlias.objects.filter(
-        station=station, is_approved=True, song__id__in=[song.pk for song in shortlist],
-        song__station=station, song__status="verified",
+        station=F("song__station"), is_approved=True, song__id__in=[song.pk for song in shortlist],
+        song__station__in=catalogue_stations(station), song__status="verified",
     ).values("song_id", "value").order_by("id"):
         approved_aliases.setdefault(row["song_id"], []).append(row["value"])
     candidates = []
@@ -475,11 +476,11 @@ def process_vote_with_ai(vote):
             return
         mapping = MatchKeyMapping.objects.select_related("cleaned_song").filter(
             station=station, match_key=vote.match_key,
-            cleaned_song__station=station,
+            cleaned_song__station__in=catalogue_stations(station),
         ).first()
         if chosen:
             chosen = CleanedSong.objects.filter(
-                pk=chosen.pk, station=station, status="verified",
+                pk=chosen.pk, station__in=catalogue_stations(station), status="verified",
                 artist=chosen.artist, title=chosen.title,
             ).first()
         if mapping and chosen and mapping.cleaned_song_id != chosen.pk:
@@ -588,31 +589,51 @@ def review_song(
     station, actor, song_id, action, target_id=None, artist=None, title=None
 ):
     with transaction.atomic():
-        lock_station(station)
-        song = CleanedSong.objects.get(pk=song_id, station=station)
+        lock_catalogue(station)
+        peers = catalogue_stations(station)
+        # Rare editorial changes can affect mappings and published lists at several stations.
+        for slug in sorted(peers):
+            lock_station(slug)
+        song = CleanedSong.objects.filter(
+            Q(station=station) | Q(station__in=peers, status="verified")
+        ).get(pk=song_id)
+        related = CleanedSong.objects.filter(pk=song.pk)
+        if song.status == "verified":
+            related = CleanedSong.objects.filter(
+                station__in=peers, status="verified",
+                artist__iexact=song.artist, title__iexact=song.title,
+            ) | related
+        recording_ids = list(related.values_list("pk", flat=True))
         # Do not silently remove, rename or unverify songs after the
         # presenter has published them in an official candidate list.
         if action in {"pending", "rejected", "merge", "edit"}:
             from .models import EditionCandidate
             if EditionCandidate.objects.filter(
-                song=song, edition__status="locked",
+                song_id__in=recording_ids, edition__status="locked",
             ).exists():
                 raise ValueError(
                     "This song is on a published eligible list. "
                     "Preserve the official edition and review changes separately."
                 )
-        affected = [song.id]
+        if action == "verified" and song.status != "verified":
+            existing = CleanedSong.objects.filter(
+                station__in=peers, status="verified",
+                artist__iexact=song.artist, title__iexact=song.title,
+            ).order_by("pk").first()
+            if existing:
+                action, target_id = "merge", existing.pk
+        affected = list(recording_ids)
         review_keys = list(MatchKeyMapping.objects.filter(
-            station=station, cleaned_song=song
+            station=station, cleaned_song_id__in=recording_ids
         ).values_list("match_key", flat=True))
         before = {"id": song.id, "name": song.canonical_name, "status": song.status}
         if action == "merge":
             target = CleanedSong.objects.get(
-                pk=target_id, station=station, status="verified"
+                pk=target_id, station__in=peers, status="verified"
             )
-            if song.pk == target.pk:
+            if target.pk in recording_ids:
                 raise ValueError("Choose a different target song.")
-            MatchKeyMapping.objects.filter(station=station, cleaned_song=song).update(
+            MatchKeyMapping.objects.filter(station__in=peers, cleaned_song_id__in=recording_ids).update(
                 cleaned_song=target
             )
             affected.append(target.id)
@@ -628,7 +649,7 @@ def review_song(
                 if not key or len(key) > 512:
                     continue
                 alias, created = SongAlias.objects.get_or_create(
-                    station=station, song=target, kind="full", normalised=key,
+                    station=target.station, song=target, kind="full", normalised=key,
                     defaults={"value": raw, "is_approved": True, "source": "reviewer"},
                 )
                 if not created and not alias.is_approved:
@@ -654,9 +675,10 @@ def review_song(
             canonical = f"{artist} - {title}"
             if (
                 CleanedSong.objects.filter(
-                    station=station, canonical_name__iexact=canonical
+                    Q(station=song.station) | Q(station__in=peers, status="verified"),
+                    canonical_name__iexact=canonical,
                 )
-                .exclude(pk=song.pk)
+                .exclude(pk__in=recording_ids)
                 .exists()
             ):
                 raise ValueError("That song already exists. Merge it instead.")
@@ -665,6 +687,11 @@ def review_song(
         else:
             raise ValueError("Unknown review action.")
         song.save()
+        siblings = CleanedSong.objects.filter(pk__in=recording_ids).exclude(pk=song.pk)
+        if action == "edit":
+            siblings.update(artist=song.artist, title=song.title, canonical_name=song.canonical_name)
+        else:
+            siblings.update(status=song.status)
         if action in {"verified", "merge"}:
             # Manual approval resolves reviewed (already AI-checked) votes,
             # but never silently approves votes whose AI jobs are still queued.
@@ -673,7 +700,8 @@ def review_song(
                 ai_status="review",
             ).update(ai_status="approved")
         if action != "edit":
-            rebuild_tallies(station, song_ids=affected)
+            for slug in sorted(peers):
+                rebuild_tallies(slug, song_ids=affected)
         ReviewAudit.objects.create(
             station=station,
             actor=actor,
