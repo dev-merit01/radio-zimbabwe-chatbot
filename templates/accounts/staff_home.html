@@ -1,20 +1,9 @@
 {% extends "accounts/staff_base.html" %}{% load static %}
-{% block extra_head %}{{ block.super }}<link rel="stylesheet" href="{% static 'workspace/director.css' %}?v=station-rows-20261128"><script defer src="{% static 'workspace/director.js' %}?v=recovery-1"></script>{% endblock %}
+{% block extra_head %}{{ block.super }}<link rel="stylesheet" href="{% static 'workspace/director.css' %}?v=station-rows-20261128">{% endblock %}
 {% block content %}
 <div class="report-shell">
 <header class="report-heading">
-<div><h1>{% if role_name == 'Director' %}Director overview{% else %}Station overview{% endif %}</h1>
-{% if role_description %}<p>{{ role_description }}</p>{% endif %}</div><span class="report-clock">Zimbabwe time · CAT</span></header>
-<form method="get" class="report-filters" id="report-filters">
-{% if not station_manager %}<div class="report-select"><label for="report-station">Station</label><select id="report-station" name="station"><option value="">All assigned stations</option>{% for item in station_options %}<option value="{{ item.pk }}" {% if selected_station.pk == item.pk %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></div>{% endif %}
-<div class="report-select"><label for="report-show">Chart show</label><select id="report-show" name="show"><option value="">All chart shows</option>{% for item in programmes %}<option value="{{ item.pk }}" {% if show.pk == item.pk %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></div>
-<div class="report-select"><label for="report-period">Reporting period</label><select id="report-period" name="period"><option value="today">Today</option><option value="week" {% if period == "week" %}selected{% endif %}>Last 7 days</option></select></div>
-<label class="archive-toggle"><input type="checkbox" name="archived" value="1" {% if archived %}checked{% endif %}>Include archived</label>
-<input type="hidden" name="tab" value="{{ tab }}">{% if counted_only %}<input type="hidden" name="counted" value="1">{% endif %}
-<button class="button secondary" id="apply-report">Apply</button></form>
-<nav class="report-tabs" aria-label="Dashboard views">
-<a {% if tab == 'overview' %}aria-current="page"{% endif %} href="{% querystring tab='overview' counted=None archive=None page=None %}">Overview</a>
-{% if 'incoming' in rights %}<a {% if tab == 'incoming' %}aria-current="page"{% endif %} href="{% querystring tab='incoming' archive=None page=None %}">Incoming votes</a>{% endif %}
-{% if show %}<a {% if tab == 'chart' %}aria-current="page"{% endif %} href="{% querystring tab='chart' counted=None archive=None page=None %}">Live chart</a>{% if station_manager and not show.is_archived %}<a href="/?manager_show={{ show.pk }}&amp;section=eligibility">Eligible songs</a><a href="/?manager_show={{ show.pk }}&amp;section=catalogue">Song catalogue</a>{% endif %}{% endif %}</nav>
+<div><h1>{{ section_title }}</h1>{% if role_description %}<p>{{ role_description }}</p>{% endif %}</div>
+{% if tab == "overview" or tab == "incoming" %}<nav class="feed-filters" aria-label="Reporting period"><a href="{% querystring period='today' page=None %}"{% if period == 'today' %} aria-current="true"{% endif %}>Today</a><a href="{% querystring period='week' page=None %}"{% if period == 'week' %} aria-current="true"{% endif %}>Last 7 days</a></nav>{% endif %}</header>
 {% include "accounts/staff_report_body.html" %}
 </div>{% endblock %}

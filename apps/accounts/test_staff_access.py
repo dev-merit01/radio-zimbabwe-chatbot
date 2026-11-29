@@ -57,7 +57,7 @@ class StaffAccessTests(TestCase):
         self.create("director", username="tariro.mavhunga", password="Mavhunga@TM")
 
     def test_station_manager_scope_through_direct_links_and_exports(self):
-        self.create("manager", ["export"])
+        self.create("manager", ["view_overview", "export"])
         page = self.client.get(self.home)
         self.assertContains(page, self.show.name)
         self.assertNotContains(page, self.other.name)
@@ -83,7 +83,7 @@ class StaffAccessTests(TestCase):
             self.assertEqual(self.client.get(path).status_code, 403, path)
 
     def test_director_sees_new_stations_and_configurable_actions(self):
-        self.create("director", ["shows"])
+        self.create("director", ["view_overview", "view_shows", "shows"])
         new = BroadcastStation.objects.create(
             slug="new", name="New Network Station", is_active=True
         )
@@ -141,7 +141,8 @@ class StaffAccessTests(TestCase):
             },
         )
         self.assertEqual(self.client.session["airvote_chart_show_id"], self.show.pk)
-        self.assertEqual(self.client.get(self.home).status_code, 403)
+        self.assertEqual(self.client.get(self.home).context["show"], self.show)
+        self.assertEqual(self.client.get(self.home, {"show": other.pk}).status_code, 404)
 
     def test_super_admin_edits_existing_grant_and_can_disable_account(self):
         user = self.create("manager")
@@ -162,8 +163,8 @@ class StaffAccessTests(TestCase):
     def test_defaults_and_privilege_changes_apply_to_open_sessions(self):
         self.client.force_login(self.admin)
         for role, expected in (
-            ("manager", {"review", "export", "archives", "publish", "shows", "eligible", "incoming"}),
-            ("director", {"incoming", "export", "archives"}),
+            ("manager", {"view_overview", "view_shows", "view_eligible", "view_review", "catalogue", "publish_eligible", "review", "export", "archives", "publish", "shows", "eligible", "incoming"}),
+            ("director", {"view_overview", "view_shows", "incoming", "export", "archives"}),
         ):
             page = self.client.get(self.accounts + "?role=" + role)
             self.assertEqual(set(page.context["form"]["privileges"].value()), expected)
@@ -228,7 +229,7 @@ class StaffAccessTests(TestCase):
         )
         self.assertEqual(self.client.get("/api/workspace/export").status_code, 403)
         self.assertEqual(self.client.get("/api/chart/archives").status_code, 403)
-        self.create("director")
+        self.create("director", ["view_overview"])
         url = self.home + f"?show={self.other.pk}"
         self.assertContains(self.client.get(url), "Live chart")
         for action in ("publish", "shows", "review"):
@@ -253,16 +254,17 @@ class StaffAccessTests(TestCase):
         )
 
     def test_manager_lands_at_one_station_and_music_studio_uses_current_grant(self):
-        user = self.create("manager", ["eligible", "shows", "incoming"], selected_shows_only="on", shows=[self.show.pk])
+        user = self.create("manager", ["view_overview", "view_shows", "view_eligible", "catalogue", "eligible", "shows", "incoming"], selected_shows_only="on", shows=[self.show.pk])
         page = self.client.get("/", follow=True)
         self.assertEqual(page.context["selected_station"], self.station)
         self.assertContains(page, self.show.name)
         self.assertNotContains(page, 'id="report-station"')
         self.assertNotContains(page, "ADMINISTRATION")
         self.assertContains(self.client.get(self.home + f"?show={self.show.pk}"), "Eligible songs")
-        self.assertContains(self.client.get(f"/?manager_show={self.show.pk}&section=catalogue"), 'data-page="catalogue"')
+        self.assertContains(self.client.get(f"/?manager_show={self.show.pk}&section=catalogue", follow=True), 'name="tab" value="catalogue"')
         headers = {"X-AirVote-Show": str(self.show.pk)}
         self.assertEqual(self.client.get("/api/workspace/songs?status=verified", headers=headers).status_code, 200)
+        self.assertEqual(self.client.get("/api/workspace/eligibility/search?q=music", headers=headers).status_code, 200)
         response = self.client.get("/api/workspace/eligibility", headers=headers)
         self.assertEqual(response.json()["chart_show_id"], self.show.pk)
         self.assertTrue(response.json()["can_prepare"])
@@ -276,3 +278,72 @@ class StaffAccessTests(TestCase):
         self.assertEqual(self.client.post("/api/workspace/eligibility/create", {}, headers=headers).status_code, 403)
         user.staff_access.stations.add("national_fm")
         self.assertEqual(self.client.get(self.home + f"?show={self.show.pk}").status_code, 404)
+
+    def test_review_visibility_scope_and_action_are_independent(self):
+        from django.utils import timezone
+        from apps.voting.models import SuspectedSpamVote
+
+        flags = []
+        for show in (self.show, self.other):
+            flags.append(SuspectedSpamVote.objects.create(
+                station=show.station, chart_show=show, provider="sms", message_id=str(show.pk),
+                vote_text="Song at " + show.code, reason="rate", received_at=timezone.now(),
+            ))
+        actor = self.create("director", ["view_overview", "view_review", "archives"])
+        selection = {"station": self.show.station, "show": self.show.pk}
+        queue = self.client.get(self.home, {**selection, "tab": "review"})
+        self.assertEqual(queue.context["queue_count"], 1)
+        self.assertContains(queue, flags[0].vote_text)
+        self.assertNotContains(queue, flags[1].vote_text)
+        self.assertNotContains(queue, 'name="decision"')
+        self.assertContains(queue, f'station={self.show.station}&amp;show={self.show.pk}&amp;tab=archives')
+        url = self.home + f"?tab=review&station={self.show.station}&show={self.show.pk}"
+        data = {"action": "review", "programme": self.show.pk, "flag": flags[0].pk, "decision": "dismiss"}
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        actor.staff_access.privileges = ["view_review", "review"]
+        actor.staff_access.save()
+        self.assertEqual(self.client.post(url, {**data, "flag": flags[1].pk}).status_code, 404)
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertEqual(self.client.get(url).context["queue_count"], 0)
+        actor.staff_access.privileges = ["review", "view_overview"]
+        actor.staff_access.save()
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        home = self.client.get(self.home, selection)
+        self.assertNotContains(home, "workspace-queue-count")
+        self.assertNotContains(home, "Awaiting review")
+        self.assertContains(home, "Appearance")
+
+    def test_presenter_editor_and_publication_are_independent(self):
+        actor = self.create("presenter", ["view_eligible", "eligible"], programme=self.show.pk)
+        page = self.client.get("/", follow=True)
+        self.assertEqual(page.context["show"], self.show)
+        self.assertContains(page, 'id="scoped-eligible-editor"')
+        self.assertNotContains(page, 'id="report-station"')
+        self.assertNotContains(page, 'id="report-show"')
+        endpoint = "/api/workspace/eligibility"
+        payload = self.client.get(endpoint).json()
+        self.assertTrue(payload["can_prepare"])
+        self.assertFalse(payload["can_publish"])
+        self.assertEqual(self.client.post(endpoint + "/submit", {}).status_code, 403)
+        self.assertEqual(self.client.get(endpoint, headers={"X-AirVote-Show": str(self.other.pk)}).status_code, 404)
+        actor.staff_access.privileges = ["view_eligible", "publish_eligible"]
+        actor.staff_access.save()
+        payload = self.client.get(endpoint).json()
+        self.assertFalse(payload["can_prepare"])
+        self.assertTrue(payload["can_publish"])
+        self.assertEqual(self.client.post(endpoint + "/create", {}).status_code, 403)
+        self.assertEqual(self.client.get(self.home, {"tab": "incoming"}).status_code, 403)
+
+    def test_admin_scope_survives_account_navigation(self):
+        self.create("admin", ["catalogue", "presenters"], stations=[self.show.station, self.other.station])
+        selection = {"station": self.show.station, "show": self.show.pk}
+        page = self.client.get(self.home, {**selection, "tab": "catalogue"})
+        self.assertContains(page, "No verified songs match")
+        self.assertContains(page, f'{self.accounts}?station={self.show.station}&amp;show={self.show.pk}')
+        accounts = self.client.get(self.accounts, selection)
+        self.assertEqual(accounts.context["selected_station"], self.station)
+        self.assertContains(accounts, f'station={self.show.station}&amp;show={self.show.pk}&amp;tab=catalogue')
+        self.assertEqual(self.client.get(self.home, {"station": "power_fm"}).status_code, 404)
+        self.assertEqual(self.client.get(self.home, {"station": self.other.station, "show": self.show.pk}).status_code, 404)
+        self.assertEqual(self.client.post("/api/workspace/shows/multiplier").status_code, 403)

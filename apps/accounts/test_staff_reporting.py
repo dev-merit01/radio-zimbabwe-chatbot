@@ -25,7 +25,7 @@ class DirectorReportingTests(TestCase):
     def setUpTestData(cls):
         cls.actor = get_user_model().objects.create_user("director-test")
         cls.access = StaffAccess.objects.create(
-            user=cls.actor, role="director", privileges=["incoming"]
+            user=cls.actor, role="director", privileges=["view_overview", "incoming"]
         )
         cls.show = ChartShow.objects.get(station="radio_zimbabwe", code="G20")
         cls.show.eligibility_enforced = False
@@ -165,3 +165,29 @@ class DirectorReportingTests(TestCase):
             self.client.get(self.home + f"?show={self.show.pk}"),
             "Latest incoming votes",
         )
+
+    def test_archives_and_catalogue_follow_the_selected_programme(self):
+        from apps.voting.models import WeeklyChart
+
+        self.access.privileges = ["catalogue", "archives"]
+        self.access.save()
+        sibling = ChartShow.objects.get(station=self.show.station, code="GP20")
+        self.vote()
+        today = timezone.localdate()
+        charts = [
+            WeeklyChart.objects.create(
+                station=show.station, chart_show=show, week_start=today, week_end=today,
+                week_number=1, year=today.year, is_finalized=True,
+            ) for show in (self.show, sibling, self.other)
+        ]
+        base = {"station": self.show.station, "show": self.show.pk}
+        editions = self.client.get(self.home, {**base, "tab": "archives"})
+        self.assertEqual(list(editions.context["records"]), [charts[0]])
+        wrong = {**base, "tab": "archives", "archive": charts[1].pk}
+        self.assertEqual(self.client.get(self.home, wrong).status_code, 404)
+        self.assertContains(self.client.get(self.home, {**base, "tab": "archives", "archive": charts[0].pk}), "Published chart")
+        self.assertEqual(self.client.get(self.home, {**base, "tab": "archives", "archive": charts[0].pk, "export": "1"}).status_code, 403)
+        songs = self.client.get(self.home, {**base, "tab": "catalogue"})
+        self.assertEqual([row.title for row in songs.context["records"]], ["Music"])
+        songs = self.client.get(self.home, {"show": sibling.pk, "tab": "catalogue"})
+        self.assertEqual(list(songs.context["records"]), [])

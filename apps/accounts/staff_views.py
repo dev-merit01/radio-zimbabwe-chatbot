@@ -5,7 +5,9 @@ from datetime import date
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
+from django.db.models import F
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -13,11 +15,17 @@ from django.views.decorators.http import require_http_methods
 
 from apps.charts.publishing import publish_edition
 from apps.dashboard.views import chart_today_for_show
-from apps.voting.models import ReviewAudit, SuspectedSpamVote, WeeklyChart
+from apps.voting.models import (
+    EligibleEdition,
+    ReviewAudit,
+    SuspectedSpamVote,
+    WeeklyChart,
+)
 from apps.voting.pipeline import lock_station
 from .models import BroadcastStation, StaffAccess
 from .staff_forms import StaffAccountForm
 from .staff_reporting import dashboard_context
+from .workspace_scope import SECTIONS, scoped_catalogue, workspace_scope
 from .staff_policy import (
     PRIVILEGES,
     shows_for,
@@ -45,6 +53,9 @@ def staff_accounts(request):
     roles = grantable_roles(actor)
     if not roles:
         raise PermissionDenied
+    workspace = workspace_scope(request) if not actor.is_superuser else {}
+    selected_station = workspace.get("selected_station")
+    selected_show = workspace.get("show")
     scope = stations_for(actor)
     accounts = StaffAccess.objects.filter(
         role__in=roles, user__is_superuser=False, user__is_staff=False
@@ -62,6 +73,22 @@ def staff_accounts(request):
         if can_delegate_scope(actor, row)
         and (actor.is_superuser or all(permitted(actor, key) for key in row.privileges))
     ]
+    if selected_station:
+        visible = [
+            row
+            for row in visible
+            if row.network_access
+            or row.role == Role.DIRECTOR
+            or row.stations.filter(pk=selected_station.pk).exists()
+        ]
+    if selected_show:
+        visible = [
+            row
+            for row in visible
+            if shows_for(row.user, stations_for(row.user))
+            .filter(pk=selected_show.pk)
+            .exists()
+        ]
     target = None
     if "edit" in request.GET:
         target = next(
@@ -87,6 +114,14 @@ def staff_accounts(request):
         scope=scope,
         target=target,
     )
+    if not target and selected_station:
+        form.initial["stations"] = [selected_station.pk]
+        if selected_show:
+            form.initial.update(
+                programme=selected_show.pk,
+                selected_shows_only=True,
+                shows=[selected_show.pk],
+            )
     if request.method == "POST" and form.is_valid():
         try:
             form.save()
@@ -96,11 +131,18 @@ def staff_accounts(request):
             )
         else:
             messages.success(request, "Staff account saved.")
-            return redirect("accounts:staff_accounts")
+            query = {
+                key: request.GET[key]
+                for key in ("station", "show", "archived", "period")
+                if request.GET.get(key)
+            }
+            return redirect(reverse("accounts:staff_accounts", query=query))
     return render(
         request,
         "accounts/staff_accounts.html",
         {
+            **workspace,
+            "view_privileges": [right for _, _, _, right in SECTIONS],
             "form": form,
             "server_workspace": True,
             "creating_accounts": True,
@@ -145,37 +187,65 @@ def chart_csv(rows):
 def staff_home(request):
     user = request.user
     grant = access_for(user)
-    if not user.is_superuser and (not grant or grant.role == Role.PRESENTER):
+    if not user.is_superuser and not grant:
         raise PermissionDenied
-    stations = stations_for(user)
-    shows = shows_for(user, stations)
-    show = None
-    if request.GET.get("show"):
-        key = request.GET["show"]
-        if not key.isdecimal() or len(key) > 18:
-            raise Http404
-        show = get_object_or_404(shows, pk=int(key))
-    context = {
-        "server_workspace": True,
-        "role_description": grant.role_description if grant else "",
-        "role_name": "Super admin" if user.is_superuser else grant.get_role_display(),
-        "can_manage": bool(grantable_roles(user)),
-        "show": show,
-        "rights": [key for key in PRIVILEGES if permitted(user, key)],
-    }
+    context = workspace_scope(request)
+    show = context["show"]
+    enabled = {key: label for key, label, _ in context["workspace_nav"]}
+    tab = request.GET.get("tab", next(iter(enabled), "home"))
+    if tab == "chart" and not (
+        "overview" in enabled
+        or "shows" in enabled
+        or ("archive" in request.GET and "archives" in enabled)
+    ):
+        raise PermissionDenied
+    if tab not in ("chart", "home") and tab not in enabled:
+        raise PermissionDenied
+    if tab == "chart" and not show:
+        raise Http404
+    if "archive" in request.GET:
+        require_privilege(user, "archives")
+    if "export" in request.GET and not (
+        "overview" in enabled or "shows" in enabled or "archive" in request.GET
+    ):
+        raise PermissionDenied
+    if request.GET.get("counted") == "1":
+        require_privilege(user, "incoming")
     if request.method == "POST":
-        if show is None:
+        subject = show
+        if request.POST.get("programme"):
+            key = request.POST["programme"]
+            if not key.isascii() or not key.isdecimal() or len(key) > 18:
+                raise Http404
+            subject = get_object_or_404(context["selected_shows"], pk=int(key))
+        if not subject:
             raise Http404
-        return show_action(request, show)
-    if request.GET.get("export") or request.GET.get("archive"):
-        if not show:
-            raise Http404
-    if show and (request.GET.get("tab") != "incoming" or request.GET.get("export") or "archive" in request.GET):
+        return show_action(request, subject)
+    active_section = tab
+    if "archive" in request.GET:
+        active_section = "archives"
+    elif tab == "chart":
+        active_section = "shows" if "shows" in enabled else "overview"
+    context.update(
+        role_description=grant.role_description if grant else "",
+        role_name=grant.get_role_display() if grant else "Super admin",
+        can_manage=bool(grantable_roles(user)),
+        tab=tab,
+        active_section=active_section,
+        section_title=enabled.get(tab, "Workspace" if tab == "home" else "Live chart"),
+        rights=[key for key in PRIVILEGES if permitted(user, key)],
+    )
+    if not show and ("export" in request.GET or "archive" in request.GET):
+        raise Http404
+    if show and (
+        tab in ("overview", "chart")
+        or "export" in request.GET
+        or "archive" in request.GET
+    ):
         charts = WeeklyChart.objects.filter(
             station=show.station, chart_show=show, is_finalized=True
         )
         if "archive" in request.GET:
-            require_privilege(user, "archives")
             key = request.GET["archive"]
             if not key.isdecimal() or len(key) > 18:
                 raise Http404
@@ -191,29 +261,77 @@ def staff_home(request):
             ]
             context["edition"] = edition
         else:
-            chart = json.loads(chart_today_for_show(show, show.chart_size, user).content)
+            chart = json.loads(
+                chart_today_for_show(show, show.chart_size, user).content
+            )
             rows = chart["top100"]
             context.update(chart_start=chart["week_start"], chart_end=chart["week_end"])
         if request.GET.get("export"):
             require_privilege(user, "export")
             return chart_csv(rows)
-        context.update(
-            rows=rows,
-            archives=charts if permitted(user, "archives") else (),
-            station_name=stations.get(pk=show.station).name,
-        )
-        if permitted(user, "review"):
-            context["flags"] = SuspectedSpamVote.objects.filter(
-                station=show.station, chart_show=show, state="pending"
-            ).order_by("received_at")[:100]
-    context.update(dashboard_context(request, stations, shows, show, "incoming" in context["rights"]))
+        context["rows"] = rows
     if "edition" in context:
-        context["tab"] = "chart"
-    template = ("accounts/staff_report_body.html" if request.headers.get("X-AirVote-Fragment") == "report"
-                else "accounts/staff_home.html")
+        context["tab"] = tab = "chart"
+        context["section_title"] = "Published chart"
+    if tab in ("overview", "incoming"):
+        context.update(
+            dashboard_context(request, context, tab, "incoming" in context["rights"])
+        )
+    else:
+        context.update(section_records(request, context, tab))
+    template = (
+        "accounts/staff_report_body.html"
+        if request.headers.get("X-AirVote-Fragment") == "report"
+        else "accounts/staff_home.html"
+    )
     response = render(request, template, context)
     response["Cache-Control"] = "private, no-store"
     return response
+
+
+def section_records(request, scope, tab):
+    shows = scope["selected_shows"]
+    if tab == "home":
+        return {}
+    if tab == "archives":
+        records = (
+            WeeklyChart.objects.filter(
+                chart_show__in=shows,
+                station=F("chart_show__station"),
+                is_finalized=True,
+            )
+            .select_related("chart_show")
+            .order_by("-week_end", "-pk")
+        )
+    elif tab == "review":
+        records = scope["flags_query"]
+    elif tab == "eligibility":
+        if scope["show"]:
+            return {"editor_show": scope["show"]}
+        records = (
+            EligibleEdition.objects.filter(
+                chart_show__in=shows, station=F("chart_show__station")
+            )
+            .select_related("chart_show")
+            .order_by("-chart_date", "-pk")
+        )
+    elif tab == "catalogue":
+        stations = scope["station_options"]
+        if scope["selected_station"]:
+            stations = stations.filter(pk=scope["selected_station"].pk)
+        grant = access_for(request.user)
+        restrict_shows = scope["show"] or (grant and grant.selected_shows_only)
+        records = scoped_catalogue(
+            stations.values("pk"), shows if restrict_shows else None
+        )
+        records = records.filter(
+            canonical_name__icontains=request.GET.get("q", "")[:100]
+        ).order_by("artist", "title", "pk")
+    elif tab == "shows":
+        records = shows.order_by("station", "name", "pk")
+    else:
+        return {}
+    return {"records": Paginator(records, 30).get_page(request.GET.get("page"))}
 
 
 @transaction.atomic
@@ -232,6 +350,14 @@ def show_action(request, show):
             .exists()
         ):
             raise PermissionDenied
+    if action == "publish" and not any(
+        permitted(request.user, right) for right in ("view_overview", "view_shows")
+    ):
+        raise PermissionDenied
+    if action in ("shows", "review"):
+        require_privilege(
+            request.user, {"shows": "view_shows", "review": "view_review"}[action]
+        )
     require_privilege(request.user, action)
     lock_station(show.station)
     show.refresh_from_db()
@@ -280,4 +406,4 @@ def show_action(request, show):
         messages.error(request, str(exc))
     else:
         messages.success(request, "Changes saved.")
-    return redirect(reverse("accounts:staff_home") + "?show=" + str(show.pk))
+    return redirect(request.get_full_path())

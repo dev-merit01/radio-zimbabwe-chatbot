@@ -8,6 +8,7 @@ urlpatterns = [
     path("desktop/status", desktop.status),
     path("licensing/status", licensing.status),
     path("workspace/eligibility", eligibility.list_editions),
+    path("workspace/eligibility/search", eligibility.search_candidates),
     path("workspace/eligibility/create", eligibility.create_edition),
     path("workspace/eligibility/candidate", eligibility.edit_candidate),
     path("workspace/eligibility/suggest", eligibility.suggest_song),

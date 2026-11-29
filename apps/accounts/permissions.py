@@ -25,6 +25,8 @@ def request_presenter_show(request):
     assignment. Existing explicitly assigned accounts without a login choice
     retain their assigned show. Each session accesses just one programme.
     """
+    if hasattr(request, "workspace_show"):
+        return request.workspace_show
     user = getattr(request, "user", None)
     if (not getattr(user, "is_authenticated", False)
             or getattr(user, "is_superuser", False)):
@@ -32,8 +34,6 @@ def request_presenter_show(request):
     from .staff_policy import access_for, Role
     grant = access_for(user)
     if grant:
-        if grant.role == Role.MANAGER:
-            return getattr(request, "manager_workspace_show", None)
         if grant.role != Role.PRESENTER:
             return None
         show = presenter_show(user)
@@ -61,7 +61,7 @@ def request_presenter_show(request):
 
 def require_presenter_show(request, show):
     """Refuse show IDs outside the current authenticated login session."""
-    if request.user.is_superuser:
+    if request.user.is_superuser and not hasattr(request, "workspace_show"):
         return show
     selected = request_presenter_show(request)
     if selected is None or selected.pk != show.pk or selected.station != show.station:

@@ -210,7 +210,12 @@ const assert = require('node:assert/strict');
   await page.getByRole('link', {name:'Create accounts', exact:true}).click();
   await page.getByRole('navigation', {name:'Account type'}).getByRole('link', {name:/Presenter/}).click();
   await page.locator('#account-editor input[name=username]').waitFor();
-  assert.equal(await page.locator('#account-editor input[name=privileges]').count(), 3);
+  const presenterPrivileges = await page.locator('#account-editor input[name=privileges]')
+    .evaluateAll(inputs => inputs.map(input => input.value).sort());
+  assert.deepEqual(presenterPrivileges, [
+    'view_overview', 'view_shows', 'view_eligible', 'incoming', 'view_review',
+    'catalogue', 'archives', 'eligible', 'publish_eligible', 'export', 'review', 'publish', 'shows',
+  ].sort());
   await page.locator('nav [data-page="archives"]').click();
   // Archive year searches update when a valid 4-digit year is entered.
   const archiveYear = page.locator('#archive-year-search');

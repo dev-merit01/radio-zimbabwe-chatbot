@@ -68,12 +68,7 @@ class StaffAccountForm(forms.Form):
             (key, label)
             for key, label in PRIVILEGES.items()
             if permitted(actor, key)
-            and (
-                key in ("eligible", "export", "archives")
-                if role == Role.PRESENTER
-                else role == Role.MANAGER or key != "eligible"
-            )
-            and (role != Role.MANAGER or key not in {"presenters", "staff"})
+            and (key not in {"presenters", "staff"} or role in {Role.ADMIN, Role.DIRECTOR})
             and (key != "staff" or role == Role.ADMIN)
         ]
         self.fields["privileges"].choices = choices
