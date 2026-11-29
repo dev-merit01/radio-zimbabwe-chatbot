@@ -1,0 +1,94 @@
+from io import BytesIO
+from zipfile import ZipFile
+
+from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from openpyxl import Workbook, load_workbook
+
+from apps.accounts.models import StaffAccess
+from apps.voting.models import CleanedSong, ReviewAudit
+
+
+def sheet(rows):
+    book = Workbook()
+    for row in rows:
+        book.active.append(row)
+    data = BytesIO()
+    book.save(data)
+    return SimpleUploadedFile("songs.xlsx", data.getvalue())
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class CatalogueImportTests(TestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user("manager_import")
+        self.grant = StaffAccess.objects.create(
+            user=self.user, role="manager", privileges=["catalogue", "add_songs"])
+        self.station = "radio_zimbabwe"
+        self.grant.stations.set([self.station])
+        self.client.force_login(self.user)
+        self.url = "/accounts/staff/?tab=catalogue&station=radio_zimbabwe"
+
+    def preview(self, rows):
+        return self.client.post(self.url, {"action": "preview_songs", "workbook": sheet(rows)})
+
+    def commit(self, token, **kwargs):
+        return self.client.post(self.url, {"action": "import_songs", "preview_token": token, **kwargs})
+
+    def test_verified_manual_import_and_retry(self):
+        self.client.post(self.url, {"action":"manual_song", "artist":"Test   artist", "title":"First song"})
+        old = CleanedSong.objects.get(station=self.station, title="First Song")
+        self.assertEqual(old.status, "verified")
+        rows = [("Song title", "Artist"), ("first song", "TEST artist"),
+                ("New Song", "Test Artist"), (" new  SONG ", "TEST ARTIST"),
+                ("New Song (Live)", "Test Artist"), (None, "Test Artist"), ("=SUM(2,2)", "Test Artist")]
+        response = self.preview(rows)
+        result = response.context["import_preview"]
+        self.assertEqual(result["counts"], {"existing":1, "new":2, "repeated":1, "invalid":2})
+        self.assertEqual([n for n, _ in result["issues"]], [6, 7])
+        self.assertEqual(CleanedSong.objects.filter(station=self.station, artist="Test Artist").count(), 1)
+        token = response.context["preview_token"]
+        self.assertEqual(self.commit(token).status_code, 302)
+        self.assertEqual(self.commit(token).status_code, 302)
+        songs = CleanedSong.objects.filter(station=self.station, artist="Test Artist")
+        self.assertEqual(songs.filter(status="verified").count(), 3)
+        self.assertEqual(ReviewAudit.objects.filter(station=self.station, action="import_songs").count(), 1)
+        self.assertFalse(self.preview(rows).context["import_preview"]["ready"])
+
+    def test_duplicate_at_confirmation_and_near_match_selection(self):
+        def add(title):
+            return self.client.post(self.url, {"action":"manual_song", "artist":"Band", "title":title})
+        add("Morning Sunlight")
+        response = self.preview([("Artist", "Title"), ("Band", "Morning Sunligt"), ("Band", "Sunrise")])
+        token = response.context["preview_token"]
+        self.assertEqual(len(response.context["import_preview"]["similar"]), 1)
+        add("Sunrise")
+        self.commit(token)
+        self.assertFalse(CleanedSong.objects.filter(title="Morning Sunligt").exists())
+        self.commit(token, include=["2"])
+        self.assertTrue(CleanedSong.objects.filter(title="Morning Sunligt",status="verified").exists())
+
+    def test_authorization_for_every_step(self):
+        token = self.preview([("Artist", "Song title"), ("Band", "A")]).context["preview_token"]
+        self.assertEqual(self.client.get(self.url.replace("radio_zimbabwe","power_fm")).status_code, 404)
+        self.commit(token+"x")
+        self.assertFalse(CleanedSong.objects.filter(title="A").exists())
+        self.grant.privileges = ["catalogue"]
+        self.grant.save()
+        self.assertEqual(self.commit(token).status_code, 403)
+        self.assertEqual(self.client.post(self.url, {"action":"manual_song"}).status_code, 403)
+        self.assertEqual(self.client.get(self.url+"&template=songs&export=1").status_code, 403)
+        self.assertNotContains(self.client.get(self.url),"Import Excel")
+
+    def test_template_and_invalid_workbooks(self):
+        result = self.client.get(self.url+"&export=1&template=songs")
+        self.assertEqual(next(load_workbook(BytesIO(result.content)).active.values), ("Artist","Song title"))
+        self.assertContains(self.preview([("Wrong header","Title")]), "Use one Artist column")
+        file = SimpleUploadedFile("songs.xlsx", b"broken")
+        self.assertContains(self.client.post(self.url, {"action":"preview_songs","workbook":file}), "could not be opened")
+        data=BytesIO()
+        with ZipFile(data, "w") as archive:
+            archive.writestr("songfile", "missing workbook parts")
+        file = SimpleUploadedFile("songs.xlsx", data.getvalue())
+        self.assertContains(self.client.post(self.url, {"action":"preview_songs","workbook":file}), "could not be opened")

@@ -87,8 +87,7 @@ const assert = require('node:assert/strict');
     'Chart date should align with the chart toolbar content.');
   assert.equal(await page.locator('#refresh').count(), 0);
   assert.equal(await page.locator('.breadcrumb').count(), 0);
-  await page.locator('#chart-options input[name="size"]').fill('100');
-  await page.getByRole('button', {name:'Show chart', exact:true}).click();
+  await page.getByRole('combobox', {name:'Positions to show',exact:true}).selectOption('100');
   await page.getByRole('heading', {name:'Live weekly Top 100',exact:true}).waitFor();
   await page.locator('#chart-options select[name="period"]').selectOption('year_end');
   await page.getByRole('button', {name:'Show chart',exact:true}).click();
@@ -219,7 +218,7 @@ const assert = require('node:assert/strict');
     .evaluateAll(inputs => inputs.map(input => input.value).sort());
   assert.deepEqual(presenterPrivileges, [
     'view_overview', 'view_shows', 'view_eligible', 'incoming', 'view_review',
-    'catalogue', 'archives', 'eligible', 'publish_eligible', 'export', 'review', 'publish', 'shows',
+    'catalogue', 'add_songs', 'archives', 'eligible', 'publish_eligible', 'export', 'review', 'publish', 'shows',
   ].sort());
   await page.locator('nav [data-page="archives"]').click();
   // Archive year searches update when a valid 4-digit year is entered.

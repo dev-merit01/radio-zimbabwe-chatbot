@@ -160,7 +160,7 @@ const assert = require("node:assert/strict");
   assert.equal(await liveSearch.inputValue(), "no-such-record-in-the-catalogue-999");
   await liveSearch.fill("Browser Test Artist");
   await page.locator("tbody tr").filter({hasText:"Browser Test Artist"}).first().waitFor();
-  await page.waitForFunction(() => document.querySelector("#page-content .table-footer")?.textContent.includes("1 records"));
+  await page.waitForFunction(() => document.querySelector("#page-content .table-footer")?.textContent.includes("1 record"));
   assert.equal(await liveSearch.evaluate(el=>document.activeElement===el), true);
   await liveSearch.fill("");
   await page.waitForFunction(() => {
@@ -169,7 +169,7 @@ const assert = require("node:assert/strict");
   });
   await liveSearch.fill("Browser Test Artist");
   await page.waitForFunction(() =>
-    document.querySelector("#page-content .table-footer")?.textContent.includes("1 records") &&
+    document.querySelector("#page-content .table-footer")?.textContent.includes("1 record") &&
     document.querySelector("#page-content[aria-busy='false']")
   );
   const row = page.locator("tbody tr").first();
@@ -186,11 +186,8 @@ const assert = require("node:assert/strict");
   await page.getByRole("button", { name: "Save changes" }).click();
   await page.locator("#modal").waitFor({ state: "hidden" });
   await page.locator("tbody tr").filter({hasText:"New Guest"}).first().waitFor();
-  await row.getByRole("button", { name: "Verify", exact: true }).click();
-  await page.getByRole("button", { name: "Save changes" }).click();
-  await page.locator("#modal").waitFor({ state: "hidden" });
-  await page.locator('#page-content[aria-busy="false"]').waitFor();
-  assert.ok((await page.locator("tbody").innerText()).includes("verified"));
+  assert.ok((await row.innerText()).includes("verified"));
+  assert.equal(await row.getByRole("button", {name: "Verify", exact: true}).count(), 0);
   await row.getByRole("button", { name: "Merge", exact: true }).click();
   await page.getByLabel("Search artist or title").fill("Example");
   await page
@@ -200,6 +197,25 @@ const assert = require("node:assert/strict");
   await page.getByLabel("Search artist or title").fill("");
   assert.equal(await page.locator("#merge-target option").count(), 1);
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  const studioUrl = page.url();
+  await page.getByRole("link", {name:"Import Excel", exact:true}).click();
+  await page.getByRole("link", {name:"Download Excel template"}).waitFor();
+  const workbook = require("node:child_process").execFileSync("python", ["-c", [
+    "from openpyxl import Workbook", "from io import BytesIO", "import sys",
+    "book = Workbook()", "sheet = book.active", "sheet.append(('Artist', 'Song title'))",
+    "sheet.append(('Import test band', 'Test single'))",
+    "sheet.append(('Import test band', 'TEST single'))",
+    "out = BytesIO()", "book.save(out)", "sys.stdout.buffer.write(out.getvalue())",
+  ].join("\n")]);
+  await page.getByLabel("Excel workbook (.xlsx)").setInputFiles({
+    name:"songs.xlsx", mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer:workbook,
+  });
+  await page.getByRole("button", {name:"Preview songs"}).click();
+  assert.deepEqual(await page.locator(".import-preview dd").allTextContents(), ["1","0","1","0","0"]);
+  await page.getByRole("button", {name:"Add verified songs", exact:true}).click();
+  await page.getByText("1 new song added and verified.", {exact:true}).waitFor();
+  await page.goto(studioUrl);
   await page.locator('nav [data-page="overview"]').click();
   await page.locator('#page-content[aria-busy="false"]').waitFor();
   const downloadPromise = page.waitForEvent("download");

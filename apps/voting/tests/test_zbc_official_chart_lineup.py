@@ -128,6 +128,18 @@ class ZBCOfficialChartLineupTests(TestCase):
         self.assertEqual(self.post_show(gospel, chart_size=100).status_code, 200)
         self.assertEqual(self.post_show(gospel, chart_size=101).status_code, 400)
 
+    def test_old_eligible_list_does_not_lock_future_official_size(self):
+        from datetime import timedelta
+        from apps.voting.models import EligibleEdition
+        show = ChartShow.objects.get(station="national_fm", code="N20")
+        today = timezone.localdate()
+        EligibleEdition.objects.create(chart_show=show, station=show.station, status="locked",
+                                      chart_date=today, voting_start=today, voting_end=today)
+        self.assertEqual(self.post_show(show, chart_size=50).status_code, 400)
+        show.eligible_editions.update(voting_end=today-timedelta(days=1), voting_start=today-timedelta(days=7),
+                                      chart_date=today-timedelta(days=1))
+        self.assertEqual(self.post_show(show, chart_size=50).status_code, 200)
+
     def test_chart_codes_route_to_proper_station_without_listener_replies(self):
         gospel = ChartShow.objects.get(station="national_fm", name="National FM Gospel 10")
         gospel.schedule_mode = "manual"

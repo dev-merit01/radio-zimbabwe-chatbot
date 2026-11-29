@@ -258,39 +258,13 @@ def review(request, song_id):
 @api_access("voting.add_cleanedsong")
 def add_song(request):
     data = json.loads(request.body)
-    if not isinstance(data.get("artist"), str) or not isinstance(
-        data.get("title"), str
-    ):
-        raise ValueError("Artist and title must be text.")
-    artist = combine_artist_credits(data["artist"], data.get("featured_artists"))
-    title = music_name(data["title"])
-    if not artist or not title or len(artist) > 240 or len(title) > 240:
-        raise ValueError("Artist and title are required (maximum 240 characters).")
-    from django.db import transaction
-    from apps.voting.pipeline import lock_station
+    from apps.voting.catalogue_additions import add_verified, song_names
 
-    station = get_active_station(request)
-    with transaction.atomic():
-        lock_station(station)
-        canonical = f"{artist} - {title}"
-        if CleanedSong.objects.filter(
-            station=station, canonical_name__iexact=canonical
-        ).exists():
-            return JsonResponse({"error": "This song already exists."}, status=409)
-        song = CleanedSong.objects.create(
-            station=station,
-            artist=artist,
-            title=title,
-            canonical_name=canonical,
-            status="pending",
-        )
-        ReviewAudit.objects.create(
-            station=station,
-            actor=request.user,
-            action="add",
-            details={"id": song.id, "name": canonical},
-        )
-    return JsonResponse({"ok": True, "id": song.id}, status=201)
+    names = song_names(data.get("artist"), data.get("title"), data.get("featured_artists"))
+    songs = add_verified(get_active_station(request), request.user, [names], source="manual")
+    if not songs:
+        return JsonResponse({"error": "This song is already in the station catalogue."}, status=409)
+    return JsonResponse({"ok": True, "id": songs[0].pk, "status": "verified"}, status=201)
 
 
 @api_access()

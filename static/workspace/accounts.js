@@ -14,6 +14,10 @@
   const errors = document.getElementById("account-errors");
   if (errors) errors.focus();
   const presetStatus = document.getElementById("preset-status");
+  const addSongs = form.querySelector('input[value="add_songs"]');
+  const catalogue = form.querySelector('input[value="catalogue"]');
+  addSongs?.addEventListener("change", () => { if (addSongs.checked && catalogue) catalogue.checked = true; });
+  catalogue?.addEventListener("change", () => { if (!catalogue.checked && addSongs) addSongs.checked = false; });
   const privileges = form.querySelectorAll('input[name="privileges"]');
   for (const input of privileges) input.addEventListener("change", () => { presetStatus.textContent = ""; });
   document.getElementById("read-only-account").addEventListener("click", () => {
