@@ -20,20 +20,10 @@ class StationBrandingArtworkTests(TestCase):
         )
         return station_branding(request)
 
-    def test_non_radio_zimbabwe_stations_have_correct_logo_sources(self):
-        expected = {
-            Station.CLASSIC_263: "classic-263.jpg",
-        }
-        for station, ending in expected.items():
-            with self.subTest(station=station):
-                result = self.get_branding(station)
-                self.assertTrue(result["branding_station_logo_url"].startswith("https://"))
-                self.assertTrue(result["branding_station_logo_url"].endswith(ending))
-                self.assertEqual(result["active_station"], station)
-                self.assertTrue(result["branding_station_logo_fallback_url"].startswith("/static/images/"))
-
     def test_supplied_station_logos_are_locally_hosted(self):
         expected = {
+            Station.CLASSIC_263: "classic_263.webp",
+            Station.LUZIBO_RADIO: "luzibo_radio.webp",
             Station.NATIONAL_FM: "national_fm.webp",
             Station.CENTRAL_RADIO: "central_radio.webp",
             Station.KHULUMANI_FM: "khulumani_fm.png",
@@ -51,7 +41,7 @@ class StationBrandingArtworkTests(TestCase):
         from pathlib import Path
         from django.contrib.staticfiles import finders
 
-        for filename in ("national_fm.webp", "central_radio.webp", "power_fm.webp"):
+        for filename in ("national_fm.webp", "central_radio.webp", "power_fm.webp", "classic_263.webp", "luzibo_radio.webp"):
             with self.subTest(filename=filename):
                 path = finders.find("images/" + filename)
                 self.assertIsNotNone(path)

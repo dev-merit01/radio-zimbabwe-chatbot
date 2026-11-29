@@ -9,18 +9,11 @@ _STATION_LOGOS = {
     Station.RADIO_ZIMBABWE: "images/radioZim.jpg",
     Station.NATIONAL_FM: "images/national_fm.webp",
     Station.POWER_FM: "images/power_fm.webp",
-    Station.CLASSIC_263: "images/classic_263.svg",
+    Station.CLASSIC_263: "images/classic_263.webp",
     Station.CENTRAL_RADIO: "images/central_radio.webp",
     # Station artwork from Transmedia Zimbabwe’s radio directory.
     Station.KHULUMANI_FM: "images/khulumani_fm.png",
-    Station.LUZIBO_RADIO: "images/luzibo_radio.svg",
-}
-
-# Identifiable station artwork sourced from public station profiles. These are
-# remote visual assets only; local image assets are preferred where available.
-# National FM, Central Radio and Power FM use the supplied artwork hosted locally.
-_STATION_LOGO_IMAGES = {
-    Station.CLASSIC_263: "https://mediabuy.africa/948-large_default/classic-263.jpg",
+    Station.LUZIBO_RADIO: "images/luzibo_radio.webp",
 }
 
 _STATION_NAMES = {
@@ -104,10 +97,7 @@ def station_branding(request):
             station, "images/airvote/app-icon.png"
         )
         fallback_url = local_station_logo(station)
-        display_url = (
-            (station_row or {}).get("logo_url")
-            or _STATION_LOGO_IMAGES.get(station, fallback_url)
-        )
+        display_url = (station_row or {}).get("logo_url") or fallback_url
 
         # Every signed-in station user can request a password-protected switch
         user = getattr(request, "user", None)

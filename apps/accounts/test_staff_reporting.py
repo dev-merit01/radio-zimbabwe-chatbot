@@ -121,7 +121,12 @@ class DirectorReportingTests(TestCase):
         self.assertEqual(self.client.get(url).context["counted"], 0)
 
     def test_station_artwork_in_directory_and_selected_station(self):
-        for slug, filename in (("central_radio", "central_radio.webp"), ("khulumani_fm", "khulumani_fm.png")):
+        for slug, filename in (
+            ("central_radio", "central_radio.webp"),
+            ("khulumani_fm", "khulumani_fm.png"),
+            ("classic_263", "classic_263.webp"),
+            ("luzibo_radio", "luzibo_radio.webp"),
+        ):
             with self.subTest(slug=slug):
                 fallback = f"/static/images/{filename}"
                 directory = self.client.get(self.home)
