@@ -15,6 +15,7 @@
 <label>Artist or song title <input type="search" name="q" maxlength="100" value="{{ request.GET.q }}"></label><button class="button secondary">Search</button></form>
 {% for song in records %}<div class="station-row"><div><strong>{{ song.title }}</strong><small>{{ song.artist }}</small></div></div>{% empty %}<p>No verified songs match this selection.</p>{% endfor %}
 {% elif tab == "archives" %}
+<p>Chart editions are saved automatically when voting closes and outstanding vote checks are complete.</p>
 {% for chart in records %}<a class="station-row" href="{% querystring show=chart.chart_show_id archive=chart.pk tab='archives' page=None %}"><div><strong>{{ chart.chart_show.name }}</strong><small>{{ chart.week_start }} – {{ chart.week_end }}</small></div><span>{{ chart.total_votes }} votes</span></a>{% empty %}<p>No published editions for this selection.</p>{% endfor %}
 {% elif tab == "review" %}
 {% for flag in records %}<article class="workspace-record"><strong>{{ flag.vote_text }}</strong><p>{{ flag.chart_show.name }} · {{ flag.reason }} · {{ flag.received_at|date:"d M Y H:i" }}</p>

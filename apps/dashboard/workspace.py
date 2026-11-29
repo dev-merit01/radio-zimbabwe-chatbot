@@ -1,5 +1,3 @@
-import csv
-import io
 import json
 from datetime import date, timedelta
 from functools import wraps
@@ -7,7 +5,8 @@ from django.conf import settings
 from django.core.paginator import Paginator
 from django.db import IntegrityError, connection
 from django.db.models import Sum, Count, Q
-from django.http import JsonResponse, HttpResponse
+from apps.charts.excel import chart_workbook
+from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 from apps.accounts.context_processors import get_active_station
@@ -542,18 +541,8 @@ def export_chart(request):
     data = json.loads(response.content)
     rows = data.get("entries", data.get("top100", []))
 
-    def safe(value):
-        value = str(value)
-        return (
-            "'" + value
-            if value.lstrip().startswith(("=", "+", "-", "@", "\t", "\r"))
-            else value
-        )
-
-    output = io.StringIO(newline="")
-    writer = csv.writer(output)
     multiplier = data.get("chart", data).get("vote_multiplier", 1)
-    writer.writerow(
+    headers = (
         ["Position", "Title", "Artist", "Verified votes"] +
         (["Weighted score (x" + str(multiplier) + ")"] if multiplier != 1 else []) +
         ["Previous position", "Position change", "Chart status"]
@@ -563,24 +552,19 @@ def export_chart(request):
         "new": "NEW ENTRY", "re_entry": "RE-ENTRY",
         "no_previous": "NO PRIOR EDITION",
     }
+    values = []
     for row in rows:
         previous = row.get("previous_rank")
         delta = row.get("movement_delta")
-        writer.writerow(
-            [row["rank"], safe(row["title"]), safe(row["artists"]), row["count"]] +
+        values.append(
+            [row["rank"], row["title"], row["artists"], row["count"]] +
             ([row.get("score", row["count"] * multiplier)] if multiplier != 1 else []) +
             [
-                previous if previous is not None else "",
-                ("+" + str(delta) if delta > 0 else str(delta))
-                if delta is not None else "",
+                previous, delta,
                 status_labels.get(row.get("movement_status"), "NOT AVAILABLE"),
             ]
         )
-    response = HttpResponse(
-        "\ufeff" + output.getvalue(), content_type="text/csv; charset=utf-8"
-    )
-    response["Content-Disposition"] = 'attachment; filename="airvote-chart.csv"'
-    return response
+    return chart_workbook(headers, values)
 
 
 @require_POST

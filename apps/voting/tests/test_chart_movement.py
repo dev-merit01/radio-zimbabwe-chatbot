@@ -1,7 +1,7 @@
 """Broadcast chart comparisons: real previous ranks, no fabricated history."""
 from datetime import date, timedelta
-import csv
-import io
+from io import BytesIO
+from openpyxl import load_workbook
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
@@ -112,6 +112,27 @@ class BroadcastChartMovementTests(TestCase):
             "show_id": (show or self.show).pk, "limit": 20,
         })
 
+    def test_showing_top_100_keeps_official_edition_at_top_50(self):
+        self.show.chart_size = 50
+        self.show.save(update_fields=["chart_size"])
+        for index in range(103):
+            song = CleanedSong.objects.create(
+                station=self.show.station, artist="Test act", title=f"Song {index:03}",
+                canonical_name=f"Test act - Song {index:03}", status="verified",
+            )
+            self.received(song, 1, self.period_start)
+        for size in (20, 73, 100):
+            params = {"show_id": self.show.pk, "limit": size}
+            chart = self.client.get("/api/chart/today", params).json()
+            self.assertEqual(len(chart["top100"]), size)
+            file = self.client.get("/api/workspace/export", params)
+            self.assertEqual(load_workbook(BytesIO(file.content)).active.max_row, size + 1)
+        from unittest.mock import patch
+        with patch("django.utils.timezone.localdate", return_value=self.next_saturday):
+            archive, _ = publish_edition(self.show.station, self.next_saturday, self.admin,
+                                         size=50, chart_show=self.show)
+        self.assertEqual(archive.entries.count(), 50)
+
     def test_pure_status_calculations(self):
         self.assertEqual(
             movement_for_rank(1, 2, has_comparison=True, charted_before=True),
@@ -167,15 +188,15 @@ class BroadcastChartMovementTests(TestCase):
             "/api/workspace/export", {"show_id": self.show.pk}
         )
         self.assertEqual(exported.status_code, 200)
-        rows = list(csv.reader(io.StringIO(exported.content.decode("utf-8-sig"))))
+        rows = [list(row) for row in load_workbook(BytesIO(exported.content)).active.values]
         self.assertEqual(rows[0][-3:], [
             "Previous position", "Position change", "Chart status",
         ])
-        self.assertEqual(rows[1][-3:], ["2", "+1", "UP"])
-        self.assertEqual(rows[2][-3:], ["1", "-1", "DOWN"])
-        self.assertEqual(rows[3][-3:], ["", "", "NEW ENTRY"])
-        self.assertEqual(rows[4][-3:], ["", "", "RE-ENTRY"])
-        self.assertEqual(rows[5][-3:], ["5", "0", "UNCHANGED"])
+        self.assertEqual(rows[1][-3:], [2, 1, "UP"])
+        self.assertEqual(rows[2][-3:], [1, -1, "DOWN"])
+        self.assertEqual(rows[3][-3:], [None, None, "NEW ENTRY"])
+        self.assertEqual(rows[4][-3:], [None, None, "RE-ENTRY"])
+        self.assertEqual(rows[5][-3:], [5, 0, "UNCHANGED"])
 
     def test_missing_previous_week_is_not_falsely_called_a_new_entry(self):
         self.saved_chart(
@@ -256,7 +277,8 @@ class BroadcastChartMovementTests(TestCase):
             "/api/workspace/export", {"archive": chart.pk}
         )
         self.assertEqual(exported.status_code, 200)
-        self.assertIn("RE-ENTRY", exported.content.decode("utf-8-sig"))
+        rows = load_workbook(BytesIO(exported.content)).active.values
+        self.assertIn("RE-ENTRY", [row[-1] for row in rows])
 
     def test_first_published_chart_shows_no_prior_edition_not_new(self):
         last_saturday = self.previous_saturday

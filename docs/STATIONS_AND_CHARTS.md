@@ -37,14 +37,14 @@ uses a private WebView and does not retain a signed-in session across app restar
 
 - The weekly voting period is **Sunday through Saturday**, in the server's station
   timezone (Africa/Harare by default).
-- On Overview, select **Top 20** or **Top 50**, then **Show chart**. CSV export uses
+- On Overview, enter 1–100 positions, then select **Show chart**. Excel export uses
   the displayed period and size. The catalogue itself remains complete.
-- On Saturday, after processing and reviewing votes, the administrator opens
-  **Chart archives → Save Saturday chart**, selects that Saturday and Top 20
-  (or Top 50). Past Saturdays can also be saved.
-- Saving on the broadcast day is permitted. It captures verified totals processed
-  at save time, not votes arriving later that evening. Resolve unfinished/failed
-  intake and matching jobs before saving. There is no automatic scheduled save.
+- Configured programmes are archived at the end of weekly or fixed-date voting,
+  or when an open programme is closed manually. The worker retries while intake,
+  matching, or flagged votes are outstanding. A show with zero verified votes
+  receives an empty edition. Historical station charts can still be saved manually.
+- Regular shows can have an official chart size from 1 to 100. The live display
+  has an independent position limit. Annual campaigns publish an official Top 50.
 - An edition is immutable. Its titles, rankings and vote counts do not change if
   songs are later edited, rejected or merged. Repeating the same save returns the
   existing edition; requesting a different size for it is rejected.

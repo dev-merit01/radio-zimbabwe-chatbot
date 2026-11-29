@@ -53,7 +53,7 @@ def get_week_dates_for_date(target_date):
 
 
 def chart_today_for_show(show, limit, user=None):
-    """Live Top 20/50 from this show only, with previous programme-specific ranks."""
+    """Live rankings from this show only, with previous programme-specific ranks."""
     today = timezone.localdate()
     multiplier = station_multiplier(show.station)
     if show.kind == "year_end":
@@ -73,9 +73,9 @@ def chart_today_for_show(show, limit, user=None):
          if row.cleaned_song_id is not None}
         if previous else {}
     )
-    # Never display more positions than the approved programme size.
-    limit = min(limit, show.chart_size)
-    ranked = ranked_songs(show, start, end, limit)
+    limit = max(1, min(limit, 100))
+    totals = counts_for_show(show, start, end)
+    ranked = ranked_songs(show, start, end, limit, counts=totals)
     historical_ids = published_history_ids(
         show, start, annual=(kind == "year_end"),
         song_ids=[song.pk for song, _ in ranked],
@@ -96,7 +96,6 @@ def chart_today_for_show(show, limit, user=None):
             "count": count, "score": score_for_votes(count, multiplier),
             **movement, "is_verified": True,
         })
-    totals = counts_for_show(show, start, end)
     return JsonResponse(limit_scoring_details({
         "date": str(today), "week_start": str(start), "week_end": str(end),
         "week_number": end.isocalendar()[1], "year": end.year,
@@ -112,7 +111,7 @@ def chart_today_for_show(show, limit, user=None):
 
 @login_required
 def chart_today(request):
-    """API endpoint returning the current week's chart (expandable to 50)."""
+    """API endpoint returning the current week's chart (up to 100 positions)."""
     today = timezone.localdate()
     week_start, week_end = get_current_week_dates()
     station = get_active_station(request)
@@ -127,9 +126,8 @@ def chart_today(request):
     if period == "year_end":
         week_start, week_end = date(today.year, 1, 1), today
 
-    # Check for limit parameter (default 20, max 50)
     try:
-        limit = max(1, min(int(request.GET.get("limit", 20)), 100))
+        limit = max(1, min(int(request.GET.get("limit", show.chart_size)), 100))
     except ValueError:
         return JsonResponse({"error": "Invalid limit"}, status=400)
 

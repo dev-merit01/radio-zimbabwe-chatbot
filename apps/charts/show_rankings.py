@@ -1,14 +1,14 @@
 """Show-specific counts from individually approved votes, not station-wide tallies."""
 from collections import Counter
 
-from django.db.models import Count, OuterRef, Subquery
+from django.db.models import Count, OuterRef, Q, Subquery
 
 from apps.voting.models import (
     CleanedSong, EditionCandidate, EligibleEdition, MatchKeyMapping, RawVote,
 )
 
 
-def counts_for_show(show, start, end):
+def counts_for_show(show, start, end, *, closed_at=None):
     """Verified song totals, deduplicated per listener/day/song within a show.
 
     Match keys remain station-level so the same OpenAI-reviewed aliases work
@@ -48,6 +48,11 @@ def counts_for_show(show, start, end):
         vote_date__range=(start, end),
         ai_status__in=("approved", "legacy"),
     ).annotate(song_id=Subquery(mapping.values("cleaned_song_id")[:1]))
+    if closed_at is not None:
+        votes = votes.filter(
+            Q(receipt__received_at__lt=closed_at) |
+            Q(receipt__isnull=True, created_at__lt=closed_at)
+        )
     votes = votes.filter(song_id__isnull=False)
     if eligible_song_ids is not None:
         votes = votes.filter(song_id__in=eligible_song_ids)
@@ -66,8 +71,9 @@ def counts_for_show(show, start, end):
     return dict(result)
 
 
-def ranked_songs(show, start, end, limit=50):
-    counts = counts_for_show(show, start, end)
+def ranked_songs(show, start, end, limit=50, *, counts=None):
+    if counts is None:
+        counts = counts_for_show(show, start, end)
     songs = CleanedSong.objects.filter(
         pk__in=counts.keys(), station=show.station, status="verified"
     )

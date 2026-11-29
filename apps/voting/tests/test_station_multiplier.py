@@ -14,6 +14,12 @@ from apps.voting.services import VotingService
 from apps.voting.worker import run_one
 
 
+def export_headers(response):
+    from io import BytesIO
+    from openpyxl import load_workbook
+    return next(load_workbook(BytesIO(response.content)).active.values)
+
+
 @override_settings(SECURE_SSL_REDIRECT=False, AI_ALL_VOTES=False, AUTO_AI_MATCH=False)
 class StationMultiplierTests(TestCase):
     def setUp(self):
@@ -66,9 +72,9 @@ class StationMultiplierTests(TestCase):
         }).json()
         self.assertEqual(summary["verified_votes"], 1)
         self.assertEqual(summary["verified_score"], 3)
-        csv = self.client.get("/api/workspace/export", {"show_id": self.show.id})
-        self.assertEqual(csv.status_code, 200)
-        self.assertIn("Weighted score (x3)", csv.content.decode("utf-8-sig"))
+        exported = self.client.get("/api/workspace/export", {"show_id": self.show.id})
+        self.assertEqual(exported.status_code, 200)
+        self.assertIn("Weighted score (x3)", export_headers(exported))
 
     def test_multiplier_restricted_to_superadmin_and_selected_station(self):
         reader = get_user_model().objects.create_user(
@@ -108,7 +114,7 @@ class StationMultiplierTests(TestCase):
 
 
     def test_presenter_sees_real_votes_and_movement_but_not_scoring_details(self):
-        """Station scoring is admin-only in every endpoint and CSV export."""
+        """Station scoring is admin-only in every endpoint and Excel export."""
         self.assertEqual(self.save_multiplier(4).status_code, 200)
         last_saturday = timezone.localdate() - timedelta(
             days=(timezone.localdate().weekday() - 5) % 7
@@ -172,7 +178,7 @@ class StationMultiplierTests(TestCase):
 
         exported = client.get("/api/workspace/export", {"archive": chart.pk})
         self.assertEqual(exported.status_code, 200, exported.content)
-        text = exported.content.decode("utf-8-sig")
+        text = ", ".join(export_headers(exported))
         self.assertIn("Verified votes", text)
         self.assertIn("Previous position", text)
         self.assertNotIn("Weighted score", text)
@@ -184,9 +190,9 @@ class StationMultiplierTests(TestCase):
         admin_archive = self.client.get(f"/api/chart/{chart.pk}").json()
         self.assertEqual(admin_archive["chart"]["vote_multiplier"], 4)
         self.assertEqual(admin_archive["entries"][0]["score"], 4)
-        self.assertIn("Weighted score (x4)", self.client.get(
+        self.assertIn("Weighted score (x4)", export_headers(self.client.get(
             "/api/workspace/export", {"archive": chart.pk}
-        ).content.decode("utf-8-sig"))
+        )))
 
     def test_reject_invalid_multiplier_without_changing_settings(self):
         for invalid in (0, 11, -1, 1.5, True, "5", None):

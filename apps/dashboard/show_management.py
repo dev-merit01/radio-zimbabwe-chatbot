@@ -4,6 +4,7 @@ All writes operate in the session's active station, never a client-supplied stat
 """
 import json
 import re
+from copy import copy
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
@@ -13,6 +14,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
+from apps.charts.auto_archive import queue_close, record_elapsed_closes
 from apps.accounts.context_processors import get_active_station
 from apps.voting.models import (
     ChartShow, InboundEvent, ReviewAudit, StationVotingConfig, UnassignedVote,
@@ -167,9 +169,9 @@ def save_show(request):
         raise ValueError("Invalid voting schedule mode.")
     if kind == "year_end" and mode != "campaign":
         raise ValueError("End-of-year Top 50 must use an exact-date voting campaign.")
-    size = parsed_int(data, "chart_size", 50 if kind == "year_end" else 20, 10, 50)
-    if size not in {10, 20, 40, 50} or (kind == "year_end" and size != 50):
-        raise ValueError("Choose Top 10, 20, 40 or 50; annual charts must be Top 50.")
+    size = parsed_int(data, "chart_size", 50 if kind == "year_end" else 20, 1, 100)
+    if kind == "year_end" and size != 50:
+        raise ValueError("Annual charts must be Top 50.")
     limit = parsed_int(data, "daily_limit", 5, 1, 100)
     broadcast = parsed_int(data, "broadcast_weekday", 5, 0, 6)
     start_day = parsed_int(data, "opens_weekday", 0, 0, 6)
@@ -230,6 +232,10 @@ def save_show(request):
                     "Published candidate lists lock the programme's schedule "
                     "and chart size. Archive the show before changing them."
                 )
+        changed_at = timezone.now()
+        previous = copy(show) if show else None
+        if show:
+            record_elapsed_closes(show, changed_at)
         show = show or ChartShow(station=station)
         show.name = name
         show.presenter_name = presenter
@@ -251,6 +257,8 @@ def save_show(request):
         show.daily_limit = limit
         try:
             show.save()
+            if previous and previous.accepts_at(changed_at) and not show.accepts_at(changed_at):
+                queue_close(previous, changed_at)
         except IntegrityError as exc:
             raise ValueError("A chart show already uses this code.") from exc
         ReviewAudit.objects.create(
@@ -276,6 +284,10 @@ def archive_show(request):
         ).first()
         if not show:
             return JsonResponse({"error": "Chart show not found."}, status=404)
+        changed_at = timezone.now()
+        record_elapsed_closes(show, changed_at)
+        if show.accepts_at(changed_at):
+            queue_close(show, changed_at)
         show.is_enabled = False
         show.is_archived = True
         show.save(update_fields=["is_enabled", "is_archived", "updated_at"])

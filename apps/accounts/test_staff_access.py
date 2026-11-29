@@ -1,3 +1,5 @@
+from io import BytesIO
+from openpyxl import load_workbook
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -66,9 +68,10 @@ class StaffAccessTests(TestCase):
             404,
         )
         url = self.home + f"?show={self.show.pk}"
-        self.assertContains(
-            self.client.get(url + "&export=1"), "Rank,Artist,Title,Votes"
-        )
+        export = self.client.get(url + "&export=1")
+        self.assertEqual(export.status_code, 200)
+        headers = next(load_workbook(BytesIO(export.content)).active.values)
+        self.assertEqual(headers, ("Rank", "Artist", "Title", "Votes"))
         self.assertEqual(self.client.post(url, {"action": "publish"}).status_code, 403)
         self.assertEqual(self.client.get(self.accounts).status_code, 403)
         for path in [

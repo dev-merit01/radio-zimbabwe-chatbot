@@ -67,6 +67,7 @@ class ChartShow(models.Model):
     chart_size = models.PositiveSmallIntegerField(default=20)
     daily_limit = models.PositiveSmallIntegerField(default=5)
     is_archived = models.BooleanField(default=False)
+    archive_checked_through = models.DateTimeField(default=timezone.now, editable=False)
     # Activated after a presenter publishes the first eligible song list.
     eligibility_enforced = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -118,6 +119,24 @@ class ChartShow(models.Model):
         current_minutes = when.weekday() * 1440 + when.hour * 60 + when.minute
         return (start_minutes <= current_minutes < end_minutes
                 or start_minutes <= current_minutes + 7 * 1440 < end_minutes)
+
+
+class PendingChartArchive(models.Model):
+    """An edition whose voting closed, awaiting final publication by the worker."""
+
+    show = models.ForeignKey(ChartShow, on_delete=models.PROTECT)
+    chart_date = models.DateField()
+    closed_at = models.DateTimeField()
+    starts_on = models.DateField()
+    ends_on = models.DateField()
+    size = models.PositiveSmallIntegerField()
+    annual = models.BooleanField()
+    last_error = models.TextField(blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["show", "chart_date"], name="unique_pending_show_date"),
+        ]
 
 
 class EligibleEdition(models.Model):

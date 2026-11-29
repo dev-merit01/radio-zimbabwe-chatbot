@@ -48,7 +48,7 @@ only the installed app does not move the server's data.
 ## What this trial can and cannot do
 
 Use it for sign-in, the staff workspace, catalogue/review workflows, charts and
-CSV export using local test records. A new database is empty; no fake listener
+Excel export using local test records. A new database is empty; no fake listener
 votes or shared passwords are automatically added.
 
 The local script deliberately uses a separate SQLite database and ignores live

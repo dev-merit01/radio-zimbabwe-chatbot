@@ -285,10 +285,10 @@
           '<div class="content-grid"><div>' +
           panel(
             chartPeriod === "year_end" ? "Year-to-date Top " + chartSize : "Live weekly Top " + chartSize,
-            `<form id="chart-options" class="toolbar"><label>Period <select name="period"><option value="weekly" ${chartPeriod === "weekly" ? "selected" : ""} ${selectedShow?.kind === "year_end" ? "disabled" : ""}>Weekly chart</option><option value="year_end" ${chartPeriod === "year_end" || selectedShow?.kind === "year_end" ? "selected" : ""}>Annual countdown</option></select></label><label>Chart size <select name="size">${(selectedShow?.kind === "legacy" ? [20, 50] : [selectedShow?.chart_size || 20]).map(size => `<option value="${size}" ${chartSize === size ? "selected" : ""}>Top ${size}</option>`).join("")}</select></label><button class="button secondary">Show chart</button></form><p class="hint chart-period-meta">${esc(data.week_start)} to ${esc(data.week_end)} · Verified votes only${permissions.is_admin ? " · " + (data.vote_multiplier > 1 ? "Weighted scoring ×" + data.vote_multiplier + " (votes remain unchanged)" : "1 vote = 1 point") : ""}</p>` +
+            `<form id="chart-options" class="toolbar"><label>Period <select name="period"><option value="weekly" ${chartPeriod === "weekly" ? "selected" : ""} ${selectedShow?.kind === "year_end" ? "disabled" : ""}>Weekly chart</option><option value="year_end" ${chartPeriod === "year_end" || selectedShow?.kind === "year_end" ? "selected" : ""}>Annual countdown</option></select></label><label>Positions to show <input name="size" type="number" min="1" max="100" required value="${chartSize}"></label><button class="button secondary">Show chart</button></form><p class="hint chart-period-meta">${esc(data.week_start)} to ${esc(data.week_end)} · Verified votes only${permissions.is_admin ? " · " + (data.vote_multiplier > 1 ? "Weighted scoring ×" + data.vote_multiplier + " (votes remain unchanged)" : "1 vote = 1 point") : ""}</p>` +
               chartMovementSummary(data.top100, data.comparison) +
               chart(data.top100, data.comparison),
-            permissions.can_export !== false ? `<a class="button secondary" href="/api/workspace/export?limit=${chartSize}&period=${chartPeriod}&show_id=${selectedShowId}">Export CSV</a>` : "",
+            permissions.can_export !== false ? `<a class="button secondary" href="/api/workspace/export?limit=${chartSize}&period=${chartPeriod}&show_id=${selectedShowId}">Save Excel sheet</a>` : "",
           ) +
           '</div><aside class="side-stack"><section class="panel activity-card"><h2>Votes this week</h2><p>Received votes by day for this chart show.</p><canvas id="timeline" width="520" height="250" aria-label="Daily vote counts" role="img"></canvas><p id="timeline-summary" class="sr-only"></p></section>' +
           (permissions.can_review
@@ -1074,7 +1074,7 @@
       incoming: "Listener submissions in the order they reached your station.",
       review: "Check artist names and titles before approving chart entries.",
       catalogue: "Search, edit and manage your station’s music.",
-      archives: "Immutable published charts for the selected programme.",
+      archives: "Editions are saved automatically when voting closes and outstanding vote checks are complete.",
       shows: "Programmes, voting codes, schedules and per-show settings.",
       stations: "Create stations, connect WhatsApp numbers and manage station settings.",
       eligibility: "Choose verified songs for each chart edition and publish eligible lists directly.",
@@ -1200,8 +1200,7 @@
         input("Presenter (on-air name, optional)", "presenter_name", show.presenter_name || "", "text", false) +
         showSelectField("Chart type", "kind",
           [["weekly", "Regular weekly show"], ["year_end", "End-of-year Top 50"]], show.kind || "weekly") +
-        showSelectField("Chart size", "chart_size",
-          [[10, "Top 10"], [20, "Top 20"], [40, "Top 40"], [50, "Top 50"]], show.chart_size || 20) +
+        input("Official chart size", "chart_size", show.chart_size || 20, "number") +
         input("Daily vote limit per listener", "daily_limit", show.daily_limit ?? 5, "number") +
         showSelectField("Voting schedule", "schedule_mode",
           [["weekly", "Repeating weekly"], ["manual", "Manual open / close"],
@@ -1262,9 +1261,7 @@
       size.value = "50";
       mode.value = "campaign";
     }
-    Array.from(size.options).forEach((option) => {
-      option.disabled = kind.value === "year_end" && option.value !== "50";
-    });
+    size.readOnly = kind.value === "year_end";
     for (const option of mode.options) {
       option.disabled = kind.value === "year_end" && option.value !== "campaign";
     }
@@ -1599,7 +1596,7 @@
           `<p class="hint">Voting period: ${esc(d.chart.week_start)} to ${esc(d.chart.week_end)}. Saved ${esc(new Date(d.chart.finalized_at).toLocaleString())}.</p>` +
             chartMovementSummary(d.entries, d.chart.comparison) +
             chart(d.entries, d.chart.comparison) +
-            permissions.can_export !== false ? `<a class="button secondary" href="/api/workspace/export?archive=${id}">Export CSV</a>` : "",
+            permissions.can_export !== false ? `<a class="button secondary" href="/api/workspace/export?archive=${id}">Save Excel sheet</a>` : "",
           null,
         );
       } catch (err) {
@@ -1678,7 +1675,7 @@
         field(annual ? "Publication date (December)" : "Chart broadcast date", "chart_date", "", "date") +
           (annual ? '<input type="hidden" name="size" value="50">' :
             show?.kind === "legacy"
-              ? '<label class="field">Chart size<select name="size"><option>20</option><option>50</option></select></label>'
+              ? '<label class="field">Chart size<select name="size"><option>20</option><option>50</option><option>100</option></select></label>'
               : '<input type="hidden" name="size" value="' + show.chart_size + '"><p class="hint">Configured chart size: Top ' + show.chart_size + '</p>') +
           `<p class="hint">${annual ? "Counts verified votes received during the configured annual campaign, up to the selected publication date." : show?.kind === "legacy" ? "Counts verified votes from Monday through Sunday." : "Counts eligible verified votes in the seven days leading up to this show's broadcast date."} Finish reviewing and processing votes first. Published results cannot be rewritten.</p>`,
         (f) => api("workspace/publish", {...Object.fromEntries(f), show_id: selectedShowId, kind: annual ? "year_end" : "weekly"}),

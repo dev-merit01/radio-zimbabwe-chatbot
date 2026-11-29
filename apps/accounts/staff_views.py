@@ -1,4 +1,3 @@
-import csv
 import json
 from datetime import date
 
@@ -8,11 +7,12 @@ from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import F
-from django.http import Http404, HttpResponse
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_http_methods
 
+from apps.charts.excel import chart_workbook
 from apps.charts.publishing import publish_edition
 from apps.dashboard.views import chart_today_for_show
 from apps.voting.models import (
@@ -163,25 +163,6 @@ def staff_accounts(request):
     )
 
 
-def chart_csv(rows):
-    response = HttpResponse(content_type="text/csv; charset=utf-8")
-    response["Content-Disposition"] = 'attachment; filename="chart-votes.csv"'
-    writer = csv.writer(response)
-    writer.writerow(("Rank", "Artist", "Title", "Votes"))
-    for row in rows:
-        values = [row[key] for key in ("rank", "artists", "title", "count")]
-        writer.writerow(
-            [
-                "'" + value
-                if isinstance(value, str)
-                and value.lstrip().startswith(("=", "+", "-", "@"))
-                else value
-                for value in values
-            ]
-        )
-    return response
-
-
 @login_required
 @require_http_methods(["GET", "POST"])
 def staff_home(request):
@@ -261,14 +242,22 @@ def staff_home(request):
             ]
             context["edition"] = edition
         else:
+            try:
+                depth = max(1, min(int(request.GET.get("limit", show.chart_size)), 100))
+            except ValueError:
+                raise Http404
+            context["chart_limit"] = depth
             chart = json.loads(
-                chart_today_for_show(show, show.chart_size, user).content
+                chart_today_for_show(show, depth, user).content
             )
             rows = chart["top100"]
             context.update(chart_start=chart["week_start"], chart_end=chart["week_end"])
         if request.GET.get("export"):
             require_privilege(user, "export")
-            return chart_csv(rows)
+            return chart_workbook(
+                ("Rank", "Artist", "Title", "Votes"),
+                ((r["rank"], r["artists"], r["title"], r["count"]) for r in rows),
+            )
         context["rows"] = rows
     if "edition" in context:
         context["tab"] = tab = "chart"

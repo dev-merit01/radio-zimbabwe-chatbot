@@ -10,7 +10,7 @@ Status: development implementation, not a production release.
 
 The Windows client opens the centrally hosted Django workspace using pywebview and Edge WebView2. PostgreSQL, provider credentials, intake, matching and outgoing replies remain on the server. Closing the desktop client does not stop a running central server and worker. Internet access is required. The client stores only the configured HTTPS server address, uses private browsing sessions, and exposes no Python methods to the remote page.
 
-The workspace provides a weekly chart (15-second refresh), incoming votes, paginated song review and catalogue, audited editing/verification/rejection/merging, completed-week archive publishing, CSV exports and provider configuration/worker status. Configuration status is not a live provider health check. Read-only users cannot mutate songs; reviewers and publishers require Django permissions.
+The workspace provides a weekly chart (15-second refresh), incoming votes, paginated song review and catalogue, audited editing/verification/rejection/merging, completed-week archive publishing, Excel exports and provider configuration/worker status. Configuration status is not a live provider health check. Read-only users cannot mutate songs; reviewers and publishers require Django permissions.
 
 ## Windows build
 

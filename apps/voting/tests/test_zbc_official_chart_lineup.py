@@ -124,7 +124,9 @@ class ZBCOfficialChartLineupTests(TestCase):
         self.assertEqual(gospel.presenter_name, "New Presenter")
         self.assertEqual(gospel.broadcast_start.strftime("%H:%M"), "09:30")
         self.assertIsNone(gospel.broadcast_end)
-        self.assertEqual(self.post_show(gospel, chart_size=30).status_code, 400)
+        self.assertEqual(self.post_show(gospel, chart_size=30).status_code, 200)
+        self.assertEqual(self.post_show(gospel, chart_size=100).status_code, 200)
+        self.assertEqual(self.post_show(gospel, chart_size=101).status_code, 400)
 
     def test_chart_codes_route_to_proper_station_without_listener_replies(self):
         gospel = ChartShow.objects.get(station="national_fm", name="National FM Gospel 10")
@@ -192,7 +194,7 @@ class ZBCOfficialChartLineupTests(TestCase):
             "show_id": show.pk, "limit": 100,
         })
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["limit"], 40)
+        self.assertEqual(response.json()["limit"], 100)
         most_recent_saturday = timezone.localdate() - timedelta(
             days=(timezone.localdate().weekday() - 5) % 7
         )
