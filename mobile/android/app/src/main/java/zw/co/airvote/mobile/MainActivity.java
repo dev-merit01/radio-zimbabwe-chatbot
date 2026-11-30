@@ -4,15 +4,12 @@ import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Build;
 import android.view.WindowInsets;
-import android.os.Environment;
 import android.view.View;
 import android.webkit.CookieManager;
-import android.webkit.DownloadListener;
 import android.webkit.PermissionRequest;
 import android.webkit.SslErrorHandler;
 import android.net.http.SslError;
@@ -25,9 +22,6 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.EditText;
-import android.widget.ImageButton;
-import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -40,18 +34,16 @@ import java.util.concurrent.Executors;
  * Never inject JavaScript bridges or ship provider/API credentials in this app.
  */
 public final class MainActivity extends Activity {
-    private static final String PREFS = "airvote_connection";
+    private static final String DEFAULT_ORIGIN = "https://airvote.up.railway.app";
     private static final String KEY_SERVER = "trusted_server";
     private static final int FILE_CHOOSER_CODE = 717;
 
-    private enum Screen { SETUP, LOADING, WEB, ERROR }
+    private enum Screen { LOADING, WEB, ERROR }
 
     private final ExecutorService verifier = Executors.newSingleThreadExecutor();
     private WebView webView;
-    private EditText serverField;
     private TextView loadingMessage;
     private TextView errorMessage;
-    private View setupPanel;
     private View loadingPanel;
     private View errorPanel;
     private String trustedOrigin;
@@ -59,7 +51,7 @@ public final class MainActivity extends Activity {
     private int connectionSequence = 0;
     private boolean connecting = false;
     private boolean pageLoadFailed = false;
-    private Screen screen = Screen.SETUP;
+    private Screen screen = Screen.LOADING;
     private boolean resumed;
     private final Runnable reconnect = () -> {
         if (resumed && screen == Screen.ERROR && retryOrigin != null && !connecting) {
@@ -73,7 +65,7 @@ public final class MainActivity extends Activity {
         super.onCreate(savedState);
         setContentView(R.layout.activity_main);
         // Android 15+ enforces edge-to-edge for apps targeting API 35.
-        // Keep the toolbar and form fields outside system bars / keyboard.
+        // Keep the workspace outside system bars and the on-screen keyboard.
         if (Build.VERSION.SDK_INT >= 35) {
             View root = findViewById(R.id.airvote_root);
             root.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -86,26 +78,19 @@ public final class MainActivity extends Activity {
             root.requestApplyInsets();
         }
         webView = findViewById(R.id.station_webview);
-        serverField = findViewById(R.id.server_address);
         loadingMessage = findViewById(R.id.loading_message);
         errorMessage = findViewById(R.id.error_message);
-        setupPanel = findViewById(R.id.setup_panel);
         loadingPanel = findViewById(R.id.loading_panel);
         errorPanel = findViewById(R.id.error_panel);
         configureWebView();
-        findViewById(R.id.connect_button).setOnClickListener(v ->
-            verifyAndOpen(serverField.getText().toString()));
-        findViewById(R.id.retry_button).setOnClickListener(v -> {
-            if (retryOrigin == null) showSetup();
-            else verifyAndOpen(retryOrigin);
-        });
-        findViewById(R.id.change_server_button).setOnClickListener(v -> showSetup());
-        ImageButton options = findViewById(R.id.options_button);
-        options.setOnClickListener(this::showOptions);
-
-        String saved = getPreferences(MODE_PRIVATE).getString(KEY_SERVER, "");
-        if (saved.isEmpty()) showSetup();
-        else verifyAndOpen(saved);
+        findViewById(R.id.retry_button).setOnClickListener(v -> verifyAndOpen(retryOrigin));
+        String saved = getPreferences(MODE_PRIVATE).getString(KEY_SERVER, DEFAULT_ORIGIN);
+        try {
+            retryOrigin = ServerAddress.normalize(saved);
+        } catch (IllegalArgumentException ignored) {
+            retryOrigin = DEFAULT_ORIGIN;
+        }
+        verifyAndOpen(retryOrigin);
     }
 
     private void configureWebView() {
@@ -217,29 +202,7 @@ public final class MainActivity extends Activity {
         webView.setDownloadListener(this::handleDownload);
     }
 
-    private void showOptions(View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 2, 1, getString(R.string.connection_settings));
-        menu.setOnMenuItemClickListener(item -> {
-            if (item.getItemId() == 2) {
-                showSetup();
-                return true;
-            }
-            return false;
-        });
-        menu.show();
-    }
-
-    private void verifyAndOpen(String userInput) {
-        final String nextOrigin;
-        try {
-            nextOrigin = ServerAddress.normalize(userInput);
-        } catch (IllegalArgumentException e) {
-            serverField.setError(e.getMessage());
-            showSetup();
-            return;
-        }
-        retryOrigin = nextOrigin;
+    private void verifyAndOpen(String nextOrigin) {
         int sequence = ++connectionSequence;
         connecting = true;
         loadingMessage.setText(R.string.checking_server);
@@ -281,7 +244,7 @@ public final class MainActivity extends Activity {
 
     private void openWorkspace() {
         if (trustedOrigin == null) {
-            showSetup();
+            showError(getString(R.string.connection_error));
             return;
         }
         pageLoadFailed = false;
@@ -316,14 +279,6 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void showSetup() {
-        ++connectionSequence;
-        connecting = false;
-        String saved = getPreferences(MODE_PRIVATE).getString(KEY_SERVER, "");
-        serverField.setText(saved);
-        show(Screen.SETUP);
-    }
-
     private void showError(String message) {
         errorMessage.setText(message);
         show(Screen.ERROR);
@@ -333,7 +288,6 @@ public final class MainActivity extends Activity {
         screen = next;
         webView.removeCallbacks(reconnect);
         if (next == Screen.ERROR && resumed) webView.postDelayed(reconnect, 30000);
-        setupPanel.setVisibility(next == Screen.SETUP ? View.VISIBLE : View.GONE);
         loadingPanel.setVisibility(next == Screen.LOADING ? View.VISIBLE : View.GONE);
         errorPanel.setVisibility(next == Screen.ERROR ? View.VISIBLE : View.GONE);
         webView.setVisibility(next == Screen.WEB ? View.VISIBLE : View.GONE);
@@ -372,10 +326,6 @@ public final class MainActivity extends Activity {
                 webView.goBack();
                 return;
             }
-        }
-        if (screen == Screen.ERROR) {
-            showSetup();
-            return;
         }
         super.onBackPressed();
     }
