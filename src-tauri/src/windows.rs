@@ -225,7 +225,7 @@ fn open_title_menu(webview: Webview, name: String, x: f64) -> Result<(), String>
         return Err("Unavailable menu".into());
     }
     let window = webview.window();
-    let menu = window.menu().ok_or("Application menu unavailable")?;
+    let menu = window.menu().ok_or("Menu unavailable")?;
     for item in menu.items().map_err(|e| e.to_string())? {
         if let Some(submenu) = item.as_submenu() {
             if submenu.text().map_err(|e| e.to_string())? == name {
@@ -384,9 +384,6 @@ pub fn run() {
             if let Some(setup) = app.get_webview("setup") {
                 disable_browser_menu(&setup)?;
             }
-            let connection = SubmenuBuilder::new(app, "Application")
-                .text("quit", "Exit")
-                .build()?;
             let edit = SubmenuBuilder::new(app, "Edit")
                 .cut()
                 .copy()
@@ -454,7 +451,6 @@ pub fn run() {
                 .build()?;
             app.set_menu(
                 MenuBuilder::new(app)
-                    .item(&connection)
                     .item(&edit)
                     .item(&view)
                     .item(&stations)
@@ -504,7 +500,6 @@ pub fn run() {
                     .message("This command is planned for a future AirVote update. Existing workspace features remain available.")
                     .show(|_| {});
             }
-            "quit" => app.exit(0),
             _ => {}
         })
         .on_window_event(|window, event| {

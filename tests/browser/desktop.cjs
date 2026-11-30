@@ -89,6 +89,9 @@ const path = require("node:path");
     });
     await titlebar.goto(url + "/titlebar.html");
     assert.equal(await titlebar.locator("#caption").innerText(), "");
+    assert.deepEqual(await titlebar.locator("nav button").allTextContents(), [
+      "Edit", "View", "Stations", "Votes", "Songs", "Charts", "Reports", "Tools", "Help",
+    ]);
     await titlebar.getByRole("button", { name: "Votes", exact: true }).click();
     await titlebar.getByRole("button", { name: "Maximize", exact: true }).click();
     await titlebar.getByRole("button", { name: "Restore down" }).click();

@@ -1,6 +1,6 @@
 [package]
 name = "airvote"
-version = "2.4.3"
+version = "2.4.4"
 description = "AirVote for Windows"
 edition = "2021"
 rust-version = "1.85"
