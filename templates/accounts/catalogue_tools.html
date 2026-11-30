@@ -1,32 +1,43 @@
 {% if 'add_songs' in rights %}
 {% if selected_station %}
 <div class="catalogue-tools">
-{% if catalogue_error %}<p class="form-error" role="alert">{{ catalogue_error }}</p>{% endif %}
 <details{% if failed_action == 'manual_song' %} open{% endif %}>
 <summary>Add song</summary>
+{% if failed_action == "manual_song" %}<p class="form-error" role="alert">{{ catalogue_error }}</p>{% endif %}
 <form method="post">{% csrf_token %}<input type="hidden" name="action" value="manual_song">
 <label>Artist <input required name="artist" maxlength="240" value="{{ request.POST.artist }}"></label>
 <label>Song title <input required name="title" maxlength="240" value="{{ request.POST.title }}"></label>
 <button class="button primary">Add verified song</button></form></details>
 <details id="import-songs"{% if import_preview or failed_action == 'preview_songs' or failed_action == 'import_songs' or request.GET.tool == 'import' %} open{% endif %}>
 <summary>Import Excel</summary>
+{% if catalogue_error and failed_action != "manual_song" %}<p id="import-result" class="form-error" role="alert">{{ catalogue_error }}</p>{% endif %}
 {% if import_preview %}<details><summary>Choose a different workbook</summary>{% endif %}
-<p>Use the first worksheet with columns named Artist and Song title. Each new song is verified when you save it to {{ selected_station.name }}.</p>
+<p>Put artist and title in separate columns. AirVote looks for headings such as Artist, Artiste, Song title or Track name in the first 50 rows of each visible worksheet. Preview the list before adding songs to {{ selected_station.name }}.</p>
 <a href="{% querystring template='songs' export='1' %}">Download Excel template</a>
-<form method="post" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="action" value="preview_songs">
-<label>Excel workbook (.xlsx) <input required type="file" name="workbook" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
-<small>Up to 1,000 songs and 5 MB per workbook.</small>
+<form method="post" action="#import-result" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="action" value="preview_songs">
+<label>Excel workbook (.xlsx or .xlsm) <input required type="file" name="workbook" accept=".xlsx,.xlsm,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
+<small>Up to 1,000 songs and 5 MB per workbook. For older .xls files, open the file in Excel and save a copy as .xlsx.</small>
+<details{% if request.POST.artist_column or request.POST.title_column or request.POST.first_row or request.POST.sheet_name %} open{% endif %}><summary>Choose worksheet or columns manually</summary>
+<p>For a sheet with unusual headings or no headings, enter both column letters and the first row containing a song. Manual columns apply to one worksheet.</p>
+<label>Worksheet name <input name="sheet_name" maxlength="31" placeholder="Optional" value="{{ request.POST.sheet_name }}"></label>
+<small>With manual columns, a blank worksheet name uses the first visible tab.</small>
+<label>Artist column <input name="artist_column" maxlength="2" placeholder="e.g. B" value="{{ request.POST.artist_column }}"></label>
+<label>Song title column <input name="title_column" maxlength="2" placeholder="e.g. C" value="{{ request.POST.title_column }}"></label>
+<label>First song row <input name="first_row" type="number" min="1" max="10000" placeholder="1" value="{{ request.POST.first_row }}"></label></details>
 <button class="button secondary">Preview songs</button></form>
 {% if import_preview %}
 </details>
-<section aria-label="Import preview" class="import-preview">
+<section id="import-result" aria-label="Import preview" class="import-preview">
 <h3>Import preview</h3><p>{{ workbook_name }}</p>
 <dl><dt>New songs</dt><dd>{{ import_preview.ready|length }}</dd>
 <dt>Already in the catalogue</dt><dd>{{ import_preview.counts.existing|default:0 }}</dd>
-<dt>Repeated in this sheet</dt><dd>{{ import_preview.counts.repeated|default:0 }}</dd>
+<dt>Repeated in workbook</dt><dd>{{ import_preview.counts.repeated|default:0 }}</dd>
 <dt>Possible matches</dt><dd>{{ import_preview.similar|length }}</dd>
 <dt>Rows to correct</dt><dd>{{ import_preview.issues|length }}</dd></dl>
-{% if import_preview.issues %}<details><summary>Show rows to correct</summary><ul>{% for row,error in import_preview.issues %}<li>Row {{ row }} · {{ error }}</li>{% endfor %}</ul></details>{% endif %}
+{% if skipped_sheets %}<p>Skipped worksheets without song headings: {{ skipped_sheets|join:", " }}.</p>{% endif %}
+<div class="table-wrap table-wrap--cards" tabindex="0" role="region" aria-label="Songs in workbook">
+<table><thead><tr><th scope="col">Row</th><th scope="col">Artist</th><th scope="col">Song title</th><th scope="col">Result</th></tr></thead>
+<tbody>{% for row,artist,title,result in import_preview.entries %}<tr><td data-label="Row">{{ row }}</td><td data-label="Artist">{{ artist|default:"—" }}</td><td data-label="Song title">{{ title|default:"—" }}</td><td data-label="Result">{{ result }}</td></tr>{% endfor %}</tbody></table></div>
 {% if import_preview.ready or import_preview.similar %}
 <form method="post">{% csrf_token %}<input type="hidden" name="action" value="import_songs"><input type="hidden" name="preview_token" value="{{ preview_token }}">
 {% if import_preview.similar %}<fieldset><legend>Possible matches</legend><p>Select a row only if it is a different song.</p>
