@@ -21,16 +21,11 @@ on the same PC. No domain, hosting, Redis or PostgreSQL is needed for this trial
    installer remains unsigned and subject to Windows/device policy checks.
 6. Double-click `start-local.cmd`. Wait for **LOCAL SERVER READY** and leave that
    console window open. It starts both the web server and one voting worker.
-7. Open **AirVote** from Start. Enter exactly:
-
-   ```text
-   http://127.0.0.1:8000
-   ```
-
-8. Select **Open AirVote** and sign in with the account created in step 4.
-   The workspace opens in the app's own window. No browser is launched.
-
-If an old remote address is saved, use **Application → Connection settings**.
+7. For a local trial, configure the installed desktop client before opening it.
+   Set the `server_url` in `%APPDATA%\zw.co.radiozimbabwe.votingstudio\config.json`
+   to `http://127.0.0.1:8000/`. If the file does not exist, create it with
+   `{"server_url":"http://127.0.0.1:8000/"}` encoded as UTF-8 without a BOM.
+8. Open **AirVote** from Start and sign in with the account created in step 4.
 
 ## Daily start and stop
 

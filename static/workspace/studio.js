@@ -318,11 +318,10 @@
               ? table(
                   incoming
                     ? ["Vote", "Source", "Listener", "Received"]
-                    : (permissions.is_admin
-                      ? ["Song", "All-time mapped votes", "Status", "Actions"]
-                      : ["Song", "Status"]),
+                    : ["Song", ...(permissions.is_admin ? ["All-time mapped votes"] : []),
+                       "Status", ...(permissions.can_review ? ["Actions"] : [])],
                   rows,
-                  incoming,
+                  true,
                 )
               : empty) +
             pager(d),
@@ -847,7 +846,7 @@
           ["Active accounts", num(d.summary.active_accounts), "Approved station team members"],
         ].map(([label,value,note]) => `<div class="admin-metric"><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`).join("")}</div>
         <div class="admin-grid"><div class="admin-main">
-        ${panel("Station directory", `<div class="station-directory">${d.stations.map(station => `<article class="station-tile ${station.id === overview.station ? "selected" : ""}"><div class="station-tile-heading"><span class="station-monogram">${esc(station.name.split(" ").map(w=>w[0]).join("").slice(0,2))}</span><div><h3>${esc(station.name)}</h3><small>${station.id === overview.station ? "Current workspace" : "Independent station workspace"}</small></div></div><div class="station-tile-stats"><span><strong>${num(station.votes)}</strong> received votes</span><span><strong>${num(station.pending)}</strong> to review</span><span><strong>${num(station.spam)}</strong> spam flags</span></div>${station.id === overview.station ? '<span class="access-badge">Selected</span>' : btn("Open station", "admin-station", station.id)}</article>`).join("")}</div>`)}
+        ${panel("Station directory", `<div class="station-directory">${d.stations.map(station => `<article class="station-tile ${station.id === overview.station ? "selected" : ""}"><div class="station-tile-heading"><img class="station-art" src="${esc(station.logo)}" data-logo-fallback="${esc(station.logo_fallback)}" alt=""><div><h3>${esc(station.name)}</h3><small>${station.id === overview.station ? "Current workspace" : "Independent station workspace"}</small></div></div><div class="station-tile-stats"><span><strong>${num(station.votes)}</strong> received votes</span><span><strong>${num(station.pending)}</strong> to review</span><span><strong>${num(station.spam)}</strong> spam flags</span></div>${station.id === overview.station ? '<span class="access-badge">Selected</span>' : btn("Open station", "admin-station", station.id)}</article>`).join("")}</div>`)}
         ${panel("Accounts & access", `<div class="admin-section-intro"><p>Approve access for the station shown. Account management includes station assignments, password resets and deactivation.</p></div>` + table(["Team member", "Assigned station", "Access", "Action"], d.accounts.map(u => `<tr><td><strong>${esc(u.name || u.username)}</strong><br><small>@${esc(u.username)}</small></td><td>${esc(u.station)}</td><td><span class="access-badge ${u.active ? "" : "pending"}">${u.active ? "Active" : "Awaiting activation"}</span></td><td>${u.active ? '<a class="account-link" href="/admin/auth/user/' + u.id + '/change/">Manage account →</a>' : btn("Approve access", "approve-account", u.id)}</td></tr>`)), '<a class="button secondary" href="/admin/auth/user/">Manage accounts</a>')}
         </div><aside class="admin-aside">
         <section class="admin-station-focus"><span class="studio-kicker">CURRENT WORKSPACE</span><h2>${esc(selected?.name)}</h2><p>These controls apply to this station.</p></section>
@@ -1655,8 +1654,12 @@
           );
           if (option) option.textContent = result.station.name;
           if (result.station.slug === $("station-select")?.value) {
-            const heading = document.querySelector(".station strong");
-            if (heading) heading.textContent = result.station.name;
+            for (const heading of document.querySelectorAll(".station strong, .mobile-station-name")) {
+              heading.textContent = result.station.name;
+            }
+            for (const logo of document.querySelectorAll(".station-logo img[data-logo-fallback]")) {
+              logo.src = result.station.logo_url || logo.dataset.logoFallback;
+            }
           }
         });
       return;

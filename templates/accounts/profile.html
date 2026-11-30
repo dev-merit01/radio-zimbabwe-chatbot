@@ -6,6 +6,7 @@
 <form method="post">{% csrf_token %}<input type="hidden" name="action" value="profile">{{ profile_form.non_field_errors }}
 {% for field in profile_form %}<div class="field"><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.errors }}</div>{% endfor %}
 <button class="button primary" type="submit">Save profile</button></form></section>
+{% if connection_origin %}<details class="panel settings-section"><summary>Connection settings</summary><p>Workspace server</p><code>{{ connection_origin }}</code></details>{% endif %}
 <section class="panel settings-section"><h2>Change password</h2><form method="post">{% csrf_token %}<input type="hidden" name="action" value="password">{{ password_form.non_field_errors }}
 {% for field in password_form %}<div class="field"><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{{ field.errors }}{% if field.help_text %}<div class="hint">{{ field.help_text|safe }}</div>{% endif %}</div>{% endfor %}
 <button class="button primary" type="submit">Change password</button></form></section>

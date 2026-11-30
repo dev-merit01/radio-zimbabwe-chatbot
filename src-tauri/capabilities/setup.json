@@ -7,7 +7,6 @@
   ],
   "local": true,
   "permissions": [
-    "allow-get-configuration",
     "allow-connect-server",
     "allow-reveal-setup"
   ]

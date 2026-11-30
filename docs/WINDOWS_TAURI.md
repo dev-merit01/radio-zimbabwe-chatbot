@@ -33,11 +33,9 @@ the central voting system.
    while the application opens its station workspace. Sign in with your
    authorised staff account. No backend address entry is required.
 3. If the backend is unreachable, AirVote reveals an offline screen with
-   **Retry connection**. The server field remains hidden unless **Connection
-   settings** is explicitly selected.
-4. For a local trial or an alternate station service, use **Application →
-   Connection settings** to configure its server. The local trial uses
-   `http://127.0.0.1:8000` after starting `start-local.cmd`.
+   **Retry connection**. The recovery screen does not display the backend address.
+4. Super admins can view the connected address in **Your profile → Connection settings**.
+   For alternate-server provisioning see [Local Windows setup](LOCAL_WINDOWS.md).
 5. The workspace reconnects automatically when connectivity returns. Closing the main
    window exits the app; launching a second copy focuses the existing instance.
 6. Excel exports save under unique filenames in the user's Downloads folder and

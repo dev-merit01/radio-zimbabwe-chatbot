@@ -122,6 +122,9 @@ class DirectorReportingTests(TestCase):
 
     def test_station_artwork_in_directory_and_selected_station(self):
         for slug, filename in (
+            ("national_fm", "national_fm.webp"),
+            ("radio_zimbabwe", "radioZim.jpg"),
+            ("power_fm", "power_fm.webp"),
             ("central_radio", "central_radio.webp"),
             ("khulumani_fm", "khulumani_fm.png"),
             ("classic_263", "classic_263.webp"),
@@ -134,7 +137,7 @@ class DirectorReportingTests(TestCase):
                 override = f"https://example.com/{slug}.png"
                 BroadcastStation.objects.filter(pk=slug).update(logo_url=override)
                 page = self.client.get(self.home, {"station": slug})
-                self.assertContains(page, f'src="{override}" data-logo-fallback="{fallback}"', count=2)
+                self.assertContains(page, f'src="{override}" data-logo-fallback="{fallback}"', count=3)
                 fragment = self.client.get(self.home, headers={"X-AirVote-Fragment": "report"})
                 self.assertContains(fragment, f'src="{override}" data-logo-fallback="{fallback}"')
 

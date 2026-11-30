@@ -27,7 +27,6 @@ assert.deepEqual(capability.windows, ["setup"]);
 assert.equal(capability.local, true);
 assert.equal(capability.remote, undefined);
 assert.deepEqual(capability.permissions, [
-  "allow-get-configuration",
   "allow-connect-server",
   "allow-reveal-setup",
 ]);

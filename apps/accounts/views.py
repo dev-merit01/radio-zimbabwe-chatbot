@@ -255,6 +255,7 @@ def profile_view(request):
             return JsonResponse({"error": "Invalid profile action."}, status=400)
     profile = getattr(request.user, "profile", None)
     return render(request, "accounts/profile.html", {
+        "connection_origin": request.build_absolute_uri("/") if request.user.is_superuser else None,
         "profile_form": profile_form, "password_form": password_form,
         "assigned_station": station_label(profile.station) if profile else "Administrator access",
         "current_station": get_active_station_display(request),
