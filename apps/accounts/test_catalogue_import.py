@@ -56,6 +56,65 @@ class CatalogueImportTests(TestCase):
         self.assertEqual(ReviewAudit.objects.filter(station=self.station, action="import_songs").count(), 1)
         self.assertFalse(self.preview(rows).context["import_preview"]["ready"])
 
+    def test_preview_lists_songs_across_visible_sheets_and_saves_only_confirmed_rows(self):
+        book = Workbook()
+        book.active.title = "Cover"
+        book.active.append(["Monthly playlist"])
+        for name in ("Monday", "Tuesday"):
+            tab = book.create_sheet(name)
+            tab.append(["Station playlist"])
+            tab.append([])
+            tab.append(["Rank", "Track_Name", " ARTISTE  NAME "])
+            tab.append([1, 1999, "Day Band"])
+        tab.append([2, "Next Single", "Night Band"])
+        tab.append([3, "No Artist", None])
+        hidden = book.create_sheet("Private drafts")
+        hidden.sheet_state = "hidden"
+        hidden.append(["Artist", "Song title"])
+        hidden.append(["Hidden Band", "Hidden Song"])
+        data = BytesIO()
+        book.save(data)
+        response = self.client.post(self.url, {"action": "preview_songs", "workbook":
+            SimpleUploadedFile("playlist.xlsm", data.getvalue())})
+        preview = response.context["import_preview"]
+        self.assertEqual(preview["counts"], {"new": 2, "repeated": 1, "invalid": 1})
+        self.assertContains(response, "Monday · 4")
+        self.assertContains(response, "Tuesday · 4")
+        self.assertContains(response, "Day Band")
+        self.assertContains(response, "1999")
+        self.assertContains(response, "Next Single")
+        self.assertContains(response, "No Artist")
+        self.assertContains(response, "Artist is missing.")
+        self.assertContains(response, "Skipped worksheets without song headings: Cover")
+        self.assertNotContains(response, "Hidden Song")
+        self.assertFalse(CleanedSong.objects.exists())
+        self.commit(response.context["preview_token"])
+        self.assertEqual(set(CleanedSong.objects.values_list("title", flat=True)), {"1999", "Next Single"})
+
+    def test_manual_mapping_previews_a_headerless_sheet_and_checks_column_choices(self):
+        rows = [("Weekly chart",), (1, "New Song", "My Band")]
+        choices = {"artist_column": "c", "title_column": "B", "first_row": "2", "sheet_name": "sheet"}
+        def upload(**overrides):
+            return self.client.post(self.url, {"action": "preview_songs", "workbook": sheet(rows),
+                                               **choices, **overrides})
+        self.assertEqual(upload().context["import_preview"]["ready"], [("My Band", "New Song")])
+        self.assertContains(upload(title_column="C"), "Choose two different columns")
+        self.assertContains(upload(artist_column=""), "Enter both Excel column letters")
+        self.assertContains(upload(first_row="0"), "First song row must be between")
+        self.assertContains(upload(sheet_name="Missing tab"), "No visible worksheet named")
+
+    def test_sparse_rows_and_repeated_headings_do_not_count_as_songs(self):
+        rows = [("Performer", "Track title"), ("Band", "First"), ("Performer", "Track title")]
+        rows += [(None, None)] * 1100 + [("Band", "Last")]
+        result = self.preview(rows).context["import_preview"]
+        self.assertEqual(result["entries"], [(2, "Band", "First", "Ready to add"),
+                                             (1104, "Band", "Last", "Ready to add")])
+
+    def test_ambiguous_headers_and_oversized_song_list_explain_how_to_fix_the_file(self):
+        self.assertContains(self.preview([("Artist", "Title", "Song name")]), "Multiple possible columns")
+        rows = [("Artist", "Song")] + [("Band", str(n)) for n in range(1001)]
+        self.assertContains(self.preview(rows), "Import up to 1,000 song rows")
+
     def test_duplicate_at_confirmation_and_near_match_selection(self):
         def add(title):
             return self.client.post(self.url, {"action":"manual_song", "artist":"Band", "title":title})

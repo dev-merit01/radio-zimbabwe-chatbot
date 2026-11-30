@@ -35,7 +35,11 @@ def catalogue_action(request, context):
             message = "Song added and verified." if added else "This song is already in the shared catalogue."
         elif action == "preview_songs":
             workbook = request.FILES.get("workbook")
-            rows = excel_rows(workbook)
+            rows, context["skipped_sheets"] = excel_rows(
+                workbook, artist_column=request.POST.get("artist_column", ""),
+                title_column=request.POST.get("title_column", ""),
+                first_row=request.POST.get("first_row", ""), sheet_name=request.POST.get("sheet_name", ""),
+            )
             context["workbook_name"] = workbook.name
             result = preview(station.pk, rows)
             context["import_preview"] = result

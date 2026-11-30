@@ -223,12 +223,16 @@ const assert = require("node:assert/strict");
     "sheet.append(('Import test band', 'TEST single'))",
     "out = BytesIO()", "book.save(out)", "sys.stdout.buffer.write(out.getvalue())",
   ].join("\n")]);
-  await page.getByLabel("Excel workbook (.xlsx)").setInputFiles({
+  await page.getByLabel("Excel workbook (.xlsx or .xlsm)").setInputFiles({
     name:"songs.xlsx", mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer:workbook,
   });
   await page.getByRole("button", {name:"Preview songs"}).click();
   assert.deepEqual(await page.locator(".import-preview dd").allTextContents(), ["1","0","1","0","0"]);
+  const previewRows = page.getByRole("region", { name: "Songs in workbook" }).locator("tbody tr");
+  assert.deepEqual(await previewRows.first().locator("td").allTextContents(),
+    ["2", "Import Test Band", "Test Single", "Ready to add"]);
+  assert.equal(await previewRows.nth(1).locator("td").last().innerText(), "Repeated in workbook");
   await page.getByRole("button", {name:"Add verified songs", exact:true}).click();
   await page.getByText("1 new song added and verified.", {exact:true}).waitFor();
   await page.goto(studioUrl);

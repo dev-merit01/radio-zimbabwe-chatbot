@@ -335,5 +335,6 @@ chart-depth input {width:7rem}
 .import-preview {border-top:1px solid var(--line);margin-top:1rem;overflow-wrap:anywhere}
 .import-preview dl {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.4rem 1rem;max-width:23rem}
 .import-preview dd {margin:0;font-weight:650;font-variant-numeric:tabular-nums}
+.import-preview .table-wrap {max-height:26rem;overflow:auto}
 .import-preview fieldset {display:grid;gap:.6rem;min-width:0}
 @media(max-width:700px){chart-depth {width:100%;align-items:stretch} chart-depth label {flex:1 1 8rem} chart-depth input {width:100%}}
