@@ -21,11 +21,13 @@ from apps.voting.models import (
     RawVote,
     CleanedSong,
     CleanedSongTally,
+    MatchKeyMapping,
     InboundEvent,
     VoteJob,
     OutboundMessage,
     ReviewAudit,
     SuspectedSpamVote,
+    SmsReceipt,
     WorkerHeartbeat,
 )
 from apps.voting.pipeline import review_song
@@ -272,12 +274,15 @@ def incoming(request):
     show = get_selected_show(request)
     qs = (
         RawVote.objects.filter(station=station, chart_show=show)
-        .select_related("user")
+        .select_related("user", "receipt")
         .order_by("-created_at", "-id")
     )
     q = request.GET.get("q", "").strip()[:100]
     if q:
         qs = qs.filter(raw_input__icontains=q)
+    source = request.GET.get("source", "")
+    if source in ("sms", "whatsapp"):
+        qs = qs.filter(source=source)
     p, meta = page(request, qs)
     # The recent-submissions panel must follow the same live search as votes,
     # otherwise unrelated messages remain visible beneath filtered results.
@@ -286,6 +291,10 @@ def incoming(request):
     )
     if q:
         submissions = submissions.filter(text__icontains=q)
+    if source == "sms":
+        submissions = submissions.filter(provider="sms")
+    elif source == "whatsapp":
+        submissions = submissions.filter(provider__in=["bird", "onemsg", "whatsapp"])
     return JsonResponse(
         {
             **meta,
@@ -307,7 +316,8 @@ def incoming(request):
                     "listener": ("Verified visitor" if v.source == "web"
                                  else "••••" + v.user.user_ref[-4:]),
                     "date": str(v.vote_date),
-                    "received_at": v.created_at.isoformat(),
+                    "received_at": (v.receipt.received_at if v.receipt else v.created_at).isoformat(),
+                    "original_sms": v.receipt.text if v.source == "sms" and v.receipt else None,
                 }
                 for v in p
             ],
@@ -334,9 +344,20 @@ def source_analytics(request):
             needs_review=Count("pk", filter=Q(ai_status="review")),
         )
     }
+    sms_intake = InboundEvent.objects.filter(station=station, chart_show=show, provider="sms")
+    sms_rejections = sms_intake.aggregate(total=Sum("sms_rejected_count", default=0))["total"]
+    sms_rejections += base.filter(
+        source="sms",
+        match_key__in=MatchKeyMapping.objects.filter(
+            station=station, cleaned_song__status="rejected"
+        ).values("match_key"),
+    ).count()
     return JsonResponse({
         "station": station,
         "chart_show_id": show.pk,
+        "combined_votes": sum(row["received"] for row in grouped.values()),
+        "sms_messages": SmsReceipt.objects.filter(gateway__station_id=station, chart_show=show).count(),
+        "sms_rejected_choices": sms_rejections,
         "note": "Receipts per channel; official chart counts still require verified, eligible songs.",
         "sources": [
             {"source": src, "label": source_label(src),

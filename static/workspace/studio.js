@@ -26,6 +26,7 @@
     );
   const num = (v) => Number(v || 0).toLocaleString();
   let reader, toastTimer;
+  let incomingSource = "", smsPairing = null;
   let liveSearchTimer, eligibleSearchTimer, proposalSearchTimer;
   let eligibleSearchSequence = 0, proposalSearchSequence = 0;
   let chartSize = 20, chartPeriod = "weekly";
@@ -300,11 +301,11 @@
       } else if (["review", "catalogue", "incoming"].includes(page)) {
         const incoming = page === "incoming";
         const d = await read(
-          `workspace/${incoming ? "incoming" : "songs"}?status=${page === "review" ? "pending" : "all"}&page=${pagination}&q=${encodeURIComponent(query)}${incoming ? "&show_id=" + selectedShowId : ""}`,
+          `workspace/${incoming ? "incoming" : "songs"}?status=${page === "review" ? "pending" : "all"}&page=${pagination}&q=${encodeURIComponent(query)}${incoming ? "&show_id=" + selectedShowId + "&source=" + incomingSource : ""}`,
         );
         let rows = d.items.map((r) =>
           incoming
-            ? `<tr><td>${esc(r.text)}</td><td><strong>${esc(r.source_label || r.source || r.channel)}</strong></td><td>${esc(r.listener)}</td><td>${esc(new Date(r.received_at).toLocaleString())}</td></tr>`
+            ? `<tr><td><strong>${esc(r.song)}</strong><br><small>${esc(r.text)}</small>${r.original_sms ? `<details><summary>Original SMS</summary><p>${esc(r.original_sms)}</p></details>` : ""}</td><td><strong>${esc(r.source_label || r.source || r.channel)}</strong></td><td>${esc(r.listener)}</td><td>${esc(({approved: "Approved", review: "Needs review", awaiting: "Verifying"})[r.verification_status] || r.verification_status)}</td><td>${esc(new Date(r.received_at).toLocaleString())}</td></tr>`
             : `<tr><td><strong>${esc(r.title)}</strong><br>${esc(r.artist)}<br><small>Song ID: ${r.id}</small></td>${permissions.is_admin ? `<td>${num(r.votes)}</td>` : ''}<td>${esc(r.status)}</td>${permissions.can_review ? `<td><div class="row-actions">${btn("Edit", "edit", r.id) + (r.status === "verified" ? "" : btn("Verify", "verified", r.id)) + btn("Reject", "rejected", r.id) + btn("Merge", "merge", r.id)}</div></td>` : ''}</tr>`,
         );
         html = panel(
@@ -313,11 +314,14 @@
             : page === "review"
               ? "Review queue"
               : "Song catalogue",
-          search() +
+          search() + (incoming ? '<label class="field">Source <select id="incoming-source" aria-label="Source">' +
+            [["", "All sources"], ["sms", "SMS"], ["whatsapp", "WhatsApp"]].map(([value, label]) =>
+              '<option value="' + value + '"' + (incomingSource === value ? " selected" : "") + '>' + label + '</option>'
+            ).join("") + '</select></label>' : "") +
             (rows.length
               ? table(
                   incoming
-                    ? ["Vote", "Source", "Listener", "Received"]
+                    ? ["Vote", "Source", "Listener", "Verification", "Received"]
                     : ["Song", ...(permissions.is_admin ? ["All-time mapped votes"] : []),
                        "Status", ...(permissions.can_review ? ["Actions"] : [])],
                   rows,
@@ -336,7 +340,9 @@
           );
           if (current !== generation) return;
           html += panel("Voting channels",
-            '<p class="hint">All channels contribute to one chart. Received and AI-approved totals are shown here; official rankings also require published eligible songs.</p>' +
+            '<p class="hint">' + num(channels.combined_votes) + ' song votes across all channels · ' +
+            num(channels.sms_messages) + ' SMS messages · ' + num(channels.sms_rejected_choices) +
+            ' rejected SMS choices. Chart totals apply the eligibility rules for this show.</p>' +
             table(["Source", "Received", "AI approved", "Awaiting AI", "Needs review"],
               channels.sources.map(item =>
                 '<tr><td><strong>' + esc(item.label) + '</strong></td><td>' +
@@ -773,8 +779,8 @@
                       (item.code ? " (" + esc(item.code) + ")" : "") +
                       '</td><td>' + esc(item.reason.replaceAll("_", " ")) +
                       '</td><td><div class="show-queue-actions">' +
-                      (item.reason === "show_closed"
-                        ? '<span class="show-queue-count">Held · voting was closed</span>'
+                      (["show_closed", "sms_period_unconfirmed"].includes(item.reason)
+                        ? '<span class="show-queue-count">Held for audit</span>'
                         : btn("Assign", "show-assign", item.id)) +
                       btn("Dismiss", "show-dismiss", item.id) +
                       '</div></td></tr>'
@@ -834,7 +840,7 @@
         const controls = [
           ["stations", "Manage stations", "Station details, companies and WhatsApp routing"],
           ["intelligence", "AI matching intelligence", "Song matching and station voting rules"],
-          ["connections", "Connections & queues", "Provider status and background jobs"],
+          ["connections", "Connections & queues", "SMS gateways, provider status and background jobs"],
           ["activity", "Activity history", "Recorded changes and publications"],
         ];
         html = `<nav class="admin-tools" aria-label="Administration tools">${controls.map(([key, label, description]) =>
@@ -928,7 +934,7 @@
             : empty) + pager(d),
         );
       } else {
-        const d = await read("workspace/health");
+        const [d, sms] = await Promise.all([read("workspace/health"), read("workspace/sms-gateways")]);
         html = panel(
           "Connections",
           `<div class="settings-section"><p>${esc(d.note)}</p><div class="settings-row"><strong>Background worker</strong><span>${d.worker_online ? "Online" : "No recent heartbeat"}</span></div>${d.providers.map((p) => `<div class="settings-row"><strong>${esc(p.name)}</strong><span>${p.configured ? "Configured" : "Not configured"}</span></div>`).join("")}<p>Daily limit: ${num(d.daily_limit)} · AI matching: ${d.ai_enabled ? "enabled" : "disabled"}</p></div><div class="settings-section"><h2>Processing queues</h2>${Object.entries(
@@ -946,6 +952,28 @@
               "",
             )}${d.can_retry ? '<a class="button secondary" href="/admin/auth/user/">Manage staff</a>' + btn("Set station password", "station-password") + btn("Retry failed jobs", "retry") : ""}</div>`,
         );
+        const config = sms.settings;
+        const pairing = smsPairing?.station === overview.station && smsPairing.expires > Date.now()
+          ? '<p role="status">Pairing code <code>' + esc(smsPairing.code) +
+            '</code>. Single use. Expires 15 minutes after issue.</p>' : "";
+        html += panel("SMS gateways",
+          '<div class="settings-section">' + pairing +
+          '<div id="sms-settings" class="intelligence-form">' +
+          '<label><input type="checkbox" name="enabled"' + (config.enabled ? " checked" : "") + '> Enable SMS voting</label>' +
+          field("Voting SMS prefix", "prefix", config.prefix) +
+          showSelectField("Songs per SMS", "max_songs", [[3, "Three"], [5, "Five"]], config.max_songs) +
+          '<label><input type="checkbox" name="exact_count"' + (config.exact_count ? " checked" : "") + '> Require the exact number of songs</label>' +
+          btn("Save SMS settings", "sms-settings") + '</div>' +
+          (sms.gateways.length ? table(["Gateway", "Status", "Voting SIM", "Last contact", "Last SMS", "Delivered", "Pending", "Failed", "Actions"],
+            sms.gateways.map((device) => '<tr><td><strong>' + esc(device.name) + '</strong><br><small>' +
+              esc([device.device_model, device.android_sdk ? "Android API " + device.android_sdk : "", device.app_version].filter(Boolean).join(" · ")) + '</small></td><td>' + (device.revoked ? "Revoked" : device.online ? "Online" : "Offline") +
+              '</td><td>' + (device.sim_ready ? "Ready" : "Unavailable") + '</td><td>' +
+              (device.last_heartbeat ? esc(new Date(device.last_heartbeat).toLocaleString()) : "—") + '</td><td>' +
+              (device.last_received ? esc(new Date(device.last_received).toLocaleString()) : "—") + '</td><td>' +
+              num(device.forwarded) + '</td><td>' + num(device.pending) + '</td><td>' + num(device.failed) + '</td><td>' +
+              (device.revoked ? "" : btn("Rotate credentials", "sms-rotate", device.id) + btn("Revoke", "sms-revoke", device.id)) +
+              '</td></tr>'), true) : '<p>No gateways registered for this station.</p>') + '</div>',
+          config.enabled ? btn("Generate pairing code", "sms-pair") : "");
       }
       if (current !== generation) return;
       if (permissions.is_admin && adminSections.includes(page)) {
@@ -1356,6 +1384,40 @@
       }
       return;
     }
+    if (action === "sms-settings") {
+      const form = $("sms-settings");
+      b.disabled = true;
+      try {
+        await api("workspace/sms-gateways/settings", {
+          enabled: form.querySelector('[name="enabled"]').checked,
+          prefix: form.querySelector('[name="prefix"]').value.trim().toUpperCase(),
+          max_songs: Number(form.querySelector('[name="max_songs"]').value),
+          exact_count: form.querySelector('[name="exact_count"]').checked,
+        });
+        toast("SMS voting settings saved.");
+        await render();
+      } catch (error) {
+        toast(error.message);
+      } finally {
+        b.disabled = false;
+      }
+      return;
+    }
+    if (action === "sms-pair" || action === "sms-rotate") {
+      const rotate = action === "sms-rotate";
+      modal(rotate ? "Rotate gateway credentials" : "Pair a station gateway",
+        rotate ? "<p>The phone must redeem this code to replace its credentials.</p>" : field("Gateway name", "name"),
+        async (form) => {
+          const result = await api("workspace/sms-gateways/pair", rotate ? {gateway_id: id} : {name: form.get("name")});
+          smsPairing = {code: result.code, station: result.station, expires: Date.now() + result.expires_in_seconds * 1000};
+        });
+      return;
+    }
+    if (action === "sms-revoke") {
+      modal("Revoke this gateway", "<p>AirVote will stop accepting deliveries and heartbeats from this phone.</p>",
+        () => api("workspace/sms-gateways/revoke", {gateway_id: id}));
+      return;
+    }
     if (action === "featured-add") {
       const list = $("featured-artist-list");
       if (list) {
@@ -1578,7 +1640,10 @@
       modal("Assign unrecognised vote",
         '<p class="hint">Review the exact song before assigning. Only shows open when this message was received can accept it.</p>' +
         showSelectField("Chart show", "show_id", options, options[0][0]) +
-        field("Song vote (remove incorrect code)", "vote_text", item.text),
+        (item.source === "sms"
+          ? '<label class="field">Song choices (separate with #)<textarea name="vote_text" required maxlength="2048">' +
+            esc(item.vote_text || item.text) + '</textarea></label>'
+          : field("Song vote (remove incorrect code)", "vote_text", item.text)),
         (fields) => api("workspace/unassigned/assign", {
           id: Number(id), show_id: Number(fields.get("show_id")),
           vote_text: fields.get("vote_text"),
@@ -1784,6 +1849,12 @@
     );
   });
   document.addEventListener("change", (e) => {
+    if (e.target.id === "incoming-source") {
+      incomingSource = e.target.value;
+      pagination = 1;
+      render();
+      return;
+    }
     if (e.target.closest("#modal-content .show-form") &&
         ["kind", "schedule_mode"].includes(e.target.name)) {
       syncShowFormVisibility();

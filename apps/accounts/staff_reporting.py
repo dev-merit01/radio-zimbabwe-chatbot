@@ -87,6 +87,7 @@ def counted_votes(raw):
                 F("user_id"),
                 F("vote_date"),
                 Case(
+                    When(allow & Q(source="sms", receipt_id__isnull=False), then=-F("receipt_id")),
                     When(allow, then=F("pk")),
                     default=Value(0),
                     output_field=IntegerField(),

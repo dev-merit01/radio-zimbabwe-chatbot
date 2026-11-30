@@ -61,6 +61,9 @@ def ingest(item):
         if not event.reply:
             if event.media_type:
                 event.reply = "Please send a text vote: Artist - Song. Media messages cannot be counted."
+            elif event.provider == "sms":
+                from .sms_gateway import record_choices
+                record_choices(event)
             else:
                 from .channels import vote_source
                 channel = vote_source(event.provider)

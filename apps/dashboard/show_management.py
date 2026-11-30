@@ -336,7 +336,7 @@ def unassigned_list(request):
         station=station, state="pending",
     ).select_related("intended_show").order_by("-received_at", "-id")[:100]
     return JsonResponse({"items": [
-        {"id": x.pk, "text": x.text, "reason": x.reason,
+        {"id": x.pk, "text": x.text, "reason": x.reason, "source": x.provider,
          "listener": "••••" + x.sender[-4:],
          "code": x.submitted_code,
          "intended_show_id": x.intended_show_id,
@@ -355,11 +355,8 @@ def assign_unassigned(request):
     body = data.get("vote_text")
     if type(record_id) is not int or type(show_id) is not int:
         raise ValueError("Invalid unassigned vote or show.")
-    if not isinstance(body, str) or not 3 <= len(body.strip()) <= 100:
+    if not isinstance(body, str) or not 3 <= len(body.strip()) <= 2048:
         raise ValueError("Please enter a valid Artist - Song.")
-    valid, error = validate_submission(body.strip())
-    if not valid:
-        raise ValueError(error)
     station = get_active_station(request)
     with transaction.atomic():
         lock_station(station)
@@ -369,6 +366,18 @@ def assign_unassigned(request):
         show = ChartShow.objects.filter(station=station, pk=show_id).first()
         if not row or not show:
             return JsonResponse({"error": "Vote or chart show not found."}, status=404)
+        if row.provider == "sms":
+            from apps.voting.sms_gateway import chart_safe, unique_choices
+            if row.reason == "sms_period_unconfirmed" or not chart_safe(
+                station, show, row.received_at, timezone.now()
+            ):
+                raise ValueError("This SMS cannot be counted because its voting period cannot be confirmed.")
+            if not unique_choices(body):
+                raise ValueError("Enter the song choices from the SMS using # between songs.")
+        else:
+            valid, error = validate_submission(body.strip())
+            if not valid:
+                raise ValueError(error)
         if row.intended_show_id is not None and row.intended_show_id != show.pk:
             raise ValueError("A coded vote cannot be reassigned to a different chart show.")
         # Manual voting mode has no historical opening/closing timestamps:
@@ -392,6 +401,10 @@ def assign_unassigned(request):
         )
         if not created:
             raise ValueError("This message has already been processed.")
+        if row.provider == "sms":
+            from apps.voting.models import SmsReceipt
+            gateway_id, message_id = row.message_id.split(":", 1)
+            SmsReceipt.objects.filter(gateway_id=gateway_id, message_id=message_id).update(chart_show=show)
         row.state = "assigned"
         row.resolved_show = show
         row.save(update_fields=["state", "resolved_show"])

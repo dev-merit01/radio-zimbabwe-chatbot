@@ -3,6 +3,7 @@ from .views import chart_today, dashboard, chart_archives, chart_detail, stats_o
 
 from . import desktop, workspace, show_management, eligibility, presenter_management, station_management, matching_intelligence, company_management
 from apps.licensing import views as licensing
+from . import sms_management
 
 urlpatterns = [
     path("desktop/status", desktop.status),
@@ -44,6 +45,10 @@ urlpatterns = [
     path("workspace/incoming", workspace.incoming),
     path("workspace/source-analytics", workspace.source_analytics),
     path("workspace/health", workspace.health),
+    path("workspace/sms-gateways", sms_management.list_gateways),
+    path("workspace/sms-gateways/settings", sms_management.save_settings),
+    path("workspace/sms-gateways/pair", sms_management.pair_gateway),
+    path("workspace/sms-gateways/revoke", sms_management.revoke_gateway),
     path("workspace/intelligence", matching_intelligence.intelligence),
     path("workspace/intelligence/save", matching_intelligence.save_intelligence),
     path("workspace/intelligence/voting-policy", matching_intelligence.save_station_voting_policy),
