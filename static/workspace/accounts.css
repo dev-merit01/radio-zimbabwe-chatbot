@@ -41,3 +41,13 @@
 .account-editor .password-controls input[name="password"] { min-width: 0; margin-top: 0; }
 .password-controls button { min-width: 4rem; }
 .password-controls input::-ms-reveal { display: none; }
+
+/* Keep credential labels and control boxes on the same baseline. */
+.account-editor .form-grid { align-items: start; }
+.account-editor :is(.account-username,.account-password) { display: grid; align-content: start; gap: 5px; min-width: 0; font-size: .92rem; }
+.account-editor :is(.account-username,.account-password) > label { margin: 0; line-height: 1.5; font-size: inherit; }
+.account-editor .form-grid .account-username input[name="username"],
+.account-editor .form-grid .password-controls input[name="password"],
+.account-editor .form-grid .password-controls button { margin: 0; min-height: 42px; height: 42px; box-sizing: border-box; font: inherit; }
+.account-editor .password-controls input[name="password"] { flex: 1 1 0; }
+.account-editor .password-controls button { flex: 0 0 auto; }
