@@ -16,8 +16,7 @@ application window; it does not launch the default browser. The NSIS installer
 includes the offline WebView2 installer and installs for the current Windows user.
 Staff PCs do not need Python, Rust, Node.js or a local database.
 
-Download the installer from [AirVote releases](https://github.com/dev-merit01/radio-zimbabwe-chatbot/releases). Open **AirVote** from Start, enter the station's HTTPS server once if it is not
-preconfigured, then sign in. Change it using **Application → Connection settings**.
+Download the installer from [AirVote releases](https://github.com/dev-merit01/radio-zimbabwe-chatbot/releases). Open **AirVote** from Start and sign in to the configured workspace. Super admins can view the connected address in **Your profile → Connection settings**.
 Read [Windows installation and release checks](docs/WINDOWS_TAURI.md).
 
 The client contains no provider credentials or local voting database. The central server and workers must be running. Closing the app does not stop voting. Internet access is required.

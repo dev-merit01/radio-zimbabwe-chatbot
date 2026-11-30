@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from apps.accounts.models import BroadcastStation, StaffAccess, PresenterAssignment
+from apps.accounts.models import AccountProfile, BroadcastStation, StaffAccess, PresenterAssignment
 from apps.voting.models import ChartShow
 
 
@@ -18,6 +18,20 @@ class StaffAccessTests(TestCase):
         cls.station = BroadcastStation.objects.get(pk="radio_zimbabwe")
         cls.show = ChartShow.objects.get(station=cls.station.pk, code="G20")
         cls.other = ChartShow.objects.get(station="national_fm", code="N20")
+
+    def test_connection_address_is_only_rendered_for_superusers(self):
+        url = reverse("accounts:profile")
+        self.assertEqual(self.client.get(url).status_code, 302)
+        staff = get_user_model().objects.create_user("station-admin", is_staff=True)
+        StaffAccess.objects.create(user=staff, role="admin")
+        self.client.force_login(staff)
+        self.assertNotContains(self.client.get(url), "http://testserver/", status_code=403)
+        member = get_user_model().objects.create_user("station-member")
+        AccountProfile.objects.create(user=member, station="national_fm")
+        self.client.force_login(member)
+        self.assertNotContains(self.client.get(url), "Workspace server")
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(url), "<code>http://testserver/</code>", html=True)
 
     def create(self, role, privileges=(), **values):
         self.client.force_login(self.admin)

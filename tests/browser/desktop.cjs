@@ -33,15 +33,14 @@ const path = require("node:path");
         : {}),
     });
     const url = `http://127.0.0.1:${server.address().port}`;
-    async function pageFor(config, error = "") {
+    async function pageFor(error = "") {
       const page = await browser.newPage({ viewport: { width: 780, height: 660 } });
-      await page.addInitScript(({ config, error }) => {
+      await page.addInitScript((error) => {
         window.calls = [];
         window.connectionError = error;
         window.__TAURI__ = {
           core: {
             invoke: async (command, args) => {
-              if (command === "get_configuration") return config;
               window.calls.push({ command, args });
               await new Promise((resolve) => setTimeout(resolve, 80));
               if (command === "connect_server" && window.connectionError)
@@ -49,51 +48,21 @@ const path = require("node:path");
             },
           },
         };
-      }, { config, error });
+      }, error);
       await page.goto(url);
       return page;
     }
 
-    // A newly installed app always has a trusted default in native Rust.
-    // A truly blank address opens advanced settings rather than an inert screen.
-    const first = await pageFor({ server_url: "", warning: "" });
-    await first.getByLabel("Station server", { exact: true }).waitFor({ state: "visible" });
-    assert.deepEqual((await first.evaluate(() => window.calls)).map(x => x.command), ["reveal_setup"]);
-    await first.getByLabel("Station server", { exact: true }).fill("https://station.example");
-    await first.getByRole("button", { name: "Open AirVote" }).click();
-    await first.getByText("Workspace opened.", { exact: false }).waitFor();
-    assert.deepEqual((await first.evaluate(() => window.calls)).slice(-1), [{
-      command: "connect_server",
-      args: { serverUrl: "https://station.example" },
-    }]);
-    assert.equal(await first.locator(".mark").evaluate(img => img.complete && img.naturalWidth > 0), true);
-    await first.close();
-
-    // The trusted configured address connects behind a hidden setup window;
-    // no server field or recovery should flash during a healthy launch.
-    const automatic = await pageFor({
-      server_url: "https://airvote.up.railway.app/", warning: "",
-    });
-    await automatic.getByText("Workspace opened.", { exact: false }).waitFor();
-    assert.equal(await automatic.locator("#connection-form").isHidden(), true);
-    assert.equal(await automatic.locator("#recovery").isHidden(), true);
-    assert.deepEqual(await automatic.evaluate(() => window.calls), [{
-      command: "connect_server", args: { serverUrl: "https://airvote.up.railway.app/" },
-    }]);
+    const automatic = await pageFor();
+    await automatic.getByText("Workspace opened.").waitFor();
+    assert.deepEqual(await automatic.evaluate(() => window.calls.map(x => x.command)), ["connect_server"]);
+    assert.equal(await automatic.locator("input").count(), 0);
     await automatic.close();
 
-    const local = await pageFor({ server_url: "http://127.0.0.1:8000", warning: "" });
-    await local.getByText("Workspace opened.", { exact: false }).waitFor();
-    assert.equal(await local.evaluate(() => window.calls[0].args.serverUrl), "http://127.0.0.1:8000");
-    await local.close();
-
-    // Connection failure reveals an offline retry UI, not a server-address form.
-    const offline = await pageFor(
-      { server_url: "https://airvote.up.railway.app/", warning: "" },
-      "Cannot connect. Check the network, then try again.",
-    );
+    const offline = await pageFor("Network error at https://station.example/");
     await offline.getByRole("button", { name: "Retry connection" }).waitFor();
-    assert.equal(await offline.locator("#connection-form").isHidden(), true);
+    assert.equal(await offline.getByText("station.example", {exact: false}).count(), 0);
+    assert.equal(await offline.getByRole("button", {name:"Connection settings"}).count(), 0);
     assert.deepEqual((await offline.evaluate(() => window.calls)).map(x => x.command),
       ["connect_server", "reveal_setup"]);
     await offline.evaluate(() => { window.connectionError = ""; });
@@ -102,19 +71,6 @@ const path = require("node:path");
     assert.equal((await offline.evaluate(() => window.calls))
       .filter(x => x.command === "connect_server").length, 2);
     await offline.close();
-
-    // Invalid saved settings should still attempt the safe default. Untrusted
-    // error content must never execute, even in the recovery screen.
-    const damaged = await pageFor(
-      { server_url: "https://airvote.up.railway.app/", warning: "Saved settings are damaged." },
-      '<img src=x onerror="window.injected=true">',
-    );
-    await damaged.locator("#status.error").filter({ hasText: "Your station is unavailable" }).waitFor();
-    assert.equal(await damaged.locator("#status img").count(), 0);
-    assert.equal(await damaged.evaluate(() => window.injected), undefined);
-    await damaged.getByRole("button", { name: "Connection settings" }).click();
-    await damaged.getByLabel("Station server", { exact: true }).waitFor({ state: "visible" });
-    await damaged.close();
 
     const titlebar = await browser.newPage({ viewport: { width: 900, height: 40 } });
     await titlebar.addInitScript(() => {
@@ -132,6 +88,7 @@ const path = require("node:path");
       };
     });
     await titlebar.goto(url + "/titlebar.html");
+    assert.equal(await titlebar.locator("#caption").innerText(), "");
     await titlebar.getByRole("button", { name: "Votes", exact: true }).click();
     await titlebar.getByRole("button", { name: "Maximize", exact: true }).click();
     await titlebar.getByRole("button", { name: "Restore down" }).click();
@@ -150,7 +107,7 @@ const path = require("node:path");
     await ordinary.getByText("Open AirVote from the installed Windows application.").waitFor();
     await ordinary.close();
 
-    console.log("Desktop UI passed: hidden automatic startup, first setup, local server, offline retry, advanced settings, XSS-safe errors and missing bridge.");
+    console.log("Desktop UI passed: automatic startup, private offline retry, native menus, window controls and missing bridge.");
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));

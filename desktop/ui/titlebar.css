@@ -6,7 +6,7 @@ nav, .controls { display: flex; height: 100%; align-items: stretch; }
 button { border: 0; background: transparent; color: inherit; font: inherit; padding: 0 clamp(4px, .62vw, 10px); }
 button:hover { background: #354453; }
 button:focus-visible { outline: 1px solid #8cc2ff; outline-offset: -3px; }
-#caption { flex: 1; text-align: center; line-height: 40px; }
+#caption { flex: 1; align-self: stretch; }
 .controls button { display: grid; place-items: center; width: 46px; padding: 0; }
 .controls svg { width: 15px; height: 15px; fill: none; stroke: currentColor; }
 .restore, #maximize[data-maximized] .maximize { display: none; }

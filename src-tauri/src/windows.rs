@@ -1,4 +1,3 @@
-use serde::Serialize;
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
@@ -28,12 +27,6 @@ impl Drop for ConnectionGuard<'_> {
     }
 }
 
-#[derive(Serialize)]
-struct SetupConfiguration {
-    server_url: String,
-    warning: String,
-}
-
 fn config_path(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_config_dir()
@@ -55,30 +48,13 @@ fn require_setup(window: &WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-fn get_configuration(app: AppHandle, window: WebviewWindow) -> Result<SetupConfiguration, String> {
-    require_setup(&window)?;
-    // A clean Windows installation needs no GitHub variable or manual URL entry.
-    // The build variable still allows a trusted alternate server for local testing.
+fn configured_server(app: &AppHandle) -> Result<String, String> {
     let fallback = option_env!("VOTING_STUDIO_SERVER_URL")
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .unwrap_or("https://airvote.up.railway.app/")
-        .to_string();
-    match load_configuration(&config_path(&app)?) {
-        Ok(Some(config)) => Ok(SetupConfiguration {
-            server_url: config.server_url,
-            warning: String::new(),
-        }),
-        Ok(None) => Ok(SetupConfiguration {
-            server_url: fallback,
-            warning: String::new(),
-        }),
-        Err(warning) => Ok(SetupConfiguration {
-            server_url: fallback,
-            warning,
-        }),
-    }
+        .unwrap_or("https://airvote.up.railway.app/");
+    Ok(load_configuration(&config_path(app)?).ok().flatten()
+        .map(|config| config.server_url).unwrap_or_else(|| fallback.to_owned()))
 }
 
 #[tauri::command]
@@ -86,7 +62,6 @@ async fn connect_server(
     app: AppHandle,
     window: WebviewWindow,
     state: tauri::State<'_, Connecting>,
-    server_url: String,
 ) -> Result<(), String> {
     require_setup(&window)?;
     if state
@@ -98,7 +73,7 @@ async fn connect_server(
         return Err("A connection is already in progress.".into());
     }
     let _guard = ConnectionGuard(&state.inner().0);
-    let server = validate_server(&server_url)?;
+    let server = validate_server(&configured_server(&app)?)?;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .redirect(reqwest::redirect::Policy::none())
@@ -263,7 +238,7 @@ fn open_title_menu(webview: Webview, name: String, x: f64) -> Result<(), String>
     Err("Unknown menu".into())
 }
 
-// Only user-requested connection settings expose the advanced URL field.
+// Recovery offers retry without disclosing the configured origin.
 #[tauri::command]
 fn reveal_setup(window: WebviewWindow) -> Result<(), String> {
     require_setup(&window)?;
@@ -273,7 +248,6 @@ fn reveal_setup(window: WebviewWindow) -> Result<(), String> {
 
 fn show_setup(app: &AppHandle) {
     if let Some(setup) = app.get_webview_window("setup") {
-        let _ = setup.eval("window.airvoteShowSettings?.();");
         let _ = setup.show();
         let _ = setup.unminimize();
         let _ = setup.set_focus();
@@ -397,7 +371,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Connecting::default())
         .manage(Updating::default())
-        .invoke_handler(tauri::generate_handler![get_configuration, connect_server, reveal_setup, open_title_menu])
+        .invoke_handler(tauri::generate_handler![connect_server, reveal_setup, open_title_menu])
         .setup(|app| {
             // The signing public key is injected at compile time by the signed release
             // workflow. An unsigned development build cannot enable auto-updates.
@@ -411,8 +385,6 @@ pub fn run() {
                 disable_browser_menu(&setup)?;
             }
             let connection = SubmenuBuilder::new(app, "Application")
-                .text("connection", "Connection settings…")
-                .separator()
                 .text("quit", "Exit")
                 .build()?;
             let edit = SubmenuBuilder::new(app, "Edit")
@@ -498,7 +470,6 @@ pub fn run() {
             Ok(())
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "connection" => show_setup(app),
             "check_updates" => check_for_updates(app, true),
             "view_fullscreen" => {
                 if let Some(window) = app.get_window("workspace") {

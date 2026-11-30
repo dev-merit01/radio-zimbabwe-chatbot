@@ -613,14 +613,19 @@ def submit_vote(request):
 @api_access("admin")
 def administration(request):
     from django.contrib.auth import get_user_model
-    from apps.accounts.models import station_choices, station_label
+    from apps.accounts.context_processors import local_station_logo
+    from apps.accounts.models import BroadcastStation, station_label
     votes = dict(RawVote.objects.values("station").annotate(n=Count("id")).values_list("station", "n"))
     pending = dict(CleanedSong.objects.filter(status="pending").values("station").annotate(n=Count("id")).values_list("station", "n"))
     flagged = dict(SuspectedSpamVote.objects.filter(state="pending").values("station").annotate(n=Count("id")).values_list("station", "n"))
     users = get_user_model().objects.filter(is_superuser=False, profile__isnull=False)
     return JsonResponse({
         "summary": {"votes": sum(votes.values()), "pending_songs": sum(pending.values()), "flagged_votes": sum(flagged.values()), "active_accounts": users.filter(is_active=True).count(), "pending_accounts": users.filter(is_active=False).count()},
-        "stations": [{"id": value, "name": label, "votes": votes.get(value, 0), "pending": pending.get(value, 0), "spam": flagged.get(value, 0)} for value, label in station_choices()],
+        "stations": [{
+            "id": slug, "name": name, "logo": logo or local_station_logo(slug),
+            "logo_fallback": local_station_logo(slug), "votes": votes.get(slug, 0),
+            "pending": pending.get(slug, 0), "spam": flagged.get(slug, 0),
+        } for slug, name, logo in BroadcastStation.objects.order_by("name", "slug").values_list("slug", "name", "logo_url")],
         "accounts": [{"id": u.pk, "username": u.username, "name": u.get_full_name(),
                       "station": station_label(u.profile.station), "active": u.is_active}
                      for u in get_user_model().objects.filter(is_superuser=False, profile__isnull=False).select_related("profile").order_by("is_active", "username")[:200]],
