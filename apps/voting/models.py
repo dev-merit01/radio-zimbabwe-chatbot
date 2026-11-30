@@ -1,6 +1,7 @@
 import re
 import uuid
 from django.conf import settings
+from django.core.validators import RegexValidator
 from django.db import models
 from django.utils import timezone
 from apps.accounts.models import Station
@@ -359,9 +360,10 @@ class RawVote(models.Model):
     """
 
     user = models.ForeignKey(User, on_delete=models.CASCADE)
-    receipt = models.OneToOneField(
+    receipt = models.ForeignKey(
         "InboundEvent", null=True, blank=True, on_delete=models.SET_NULL, related_name="recorded_vote",
     )
+    receipt_choice = models.PositiveSmallIntegerField(default=0)
     # Immutable attribution independent of legacy provider/user channel.
     source = models.CharField(
         max_length=16, default="manual", db_index=True,
@@ -415,6 +417,9 @@ class RawVote(models.Model):
     class Meta:
         # Removed unique_together constraint to allow unlimited votes for same song per day
         ordering = ["-vote_date", "-created_at"]  # Most recent first
+        constraints = [models.UniqueConstraint(
+            fields=["receipt", "receipt_choice"], name="unique_receipt_song_choice",
+        )]
         indexes = [
             models.Index(fields=["vote_date", "match_key"]),
             models.Index(fields=["match_key"]),
@@ -1273,6 +1278,8 @@ class InboundEvent(WorkItem):
     text = models.CharField(max_length=2048, blank=True)
     media_type = models.CharField(max_length=32, blank=True)
     reply = models.TextField(blank=True)
+    sms_outcomes = models.JSONField(default=list, blank=True)
+    sms_rejected_count = models.PositiveSmallIntegerField(default=0)
     # Receipt time, not eventual worker time, determines the voting day.
     received_at = models.DateTimeField(default=timezone.now)
 
@@ -1283,7 +1290,10 @@ class InboundEvent(WorkItem):
                 name="unique_inbound_delivery",
             )
         ]
-        indexes = [models.Index(fields=["state", "available_at"])]
+        indexes = [
+            models.Index(fields=["state", "available_at"]),
+            models.Index(fields=["station", "provider", "sender", "received_at"], name="av_intake_sender_idx"),
+        ]
 
 
 class VoteJob(WorkItem):
@@ -1327,3 +1337,62 @@ class WorkerHeartbeat(models.Model):
     queue = models.CharField(max_length=16, default="all")
     name = models.CharField(max_length=100, unique=True)
     last_seen = models.DateTimeField(auto_now=True)
+
+
+class SmsVotingSettings(models.Model):
+    station = models.OneToOneField(
+        "accounts.BroadcastStation", on_delete=models.PROTECT, related_name="sms_settings"
+    )
+    enabled = models.BooleanField(default=False)
+    prefix = models.CharField(
+        max_length=16, default="VOTE",
+        validators=[RegexValidator(
+            r"\A[A-Z][A-Z0-9]{1,15}\Z", "Use 2–16 uppercase letters or digits, starting with a letter."
+        )],
+    )
+    max_songs = models.PositiveSmallIntegerField(choices=[(3, "Three"), (5, "Five")], default=5)
+    exact_count = models.BooleanField(default=False)
+
+
+class SmsGateway(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    station = models.ForeignKey("accounts.BroadcastStation", on_delete=models.PROTECT)
+    name = models.CharField(max_length=80)
+    credential_digest = models.CharField(max_length=64, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    last_heartbeat = models.DateTimeField(null=True, blank=True)
+    last_received = models.DateTimeField(null=True, blank=True)
+    app_version = models.CharField(max_length=32, blank=True)
+    device_model = models.CharField(max_length=100, blank=True)
+    android_sdk = models.PositiveSmallIntegerField(null=True, blank=True)
+    sim_ready = models.BooleanField(default=False)
+    pending_count = models.PositiveIntegerField(default=0)
+    failed_count = models.PositiveIntegerField(default=0)
+
+
+class SmsPairingCode(models.Model):
+    gateway = models.ForeignKey(SmsGateway, null=True, on_delete=models.CASCADE)
+    station = models.ForeignKey("accounts.BroadcastStation", on_delete=models.PROTECT)
+    name = models.CharField(max_length=80)
+    digest = models.CharField(max_length=64, unique=True, editable=False)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+
+
+class SmsReceipt(models.Model):
+    gateway = models.ForeignKey(SmsGateway, on_delete=models.PROTECT, related_name="receipts")
+    message_id = models.UUIDField()
+    digest = models.CharField(max_length=64, editable=False)
+    received_at = models.DateTimeField()
+    accepted_at = models.DateTimeField(auto_now_add=True)
+    max_songs = models.PositiveSmallIntegerField(default=5)
+    exact_count = models.BooleanField(default=False)
+    disposition = models.CharField(max_length=32)
+    chart_show = models.ForeignKey(ChartShow, null=True, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=["gateway", "message_id"], name="unique_sms_gateway_delivery"
+        )]
+        indexes = [models.Index(fields=["chart_show", "received_at"])]

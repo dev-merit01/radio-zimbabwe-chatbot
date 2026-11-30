@@ -1,6 +1,7 @@
 """One authoritative station-scoped review and reconciliation pipeline."""
 
 import logging
+from collections import Counter
 from itertools import islice
 
 from django.conf import settings
@@ -35,8 +36,6 @@ def duplicate_adjustments(station, mappings, date_range=None):
     Keep legacy raw tallies intact: only duplicates backed by individual raw
     submissions are deducted. Imported historical totals remain available.
     """
-    if settings.ALLOW_REPEAT_SONG:
-        return {}
     votes = RawVote.objects.filter(
         station=station, match_key__in=mappings.values("match_key"),
         ai_status__in=("legacy", "approved"),
@@ -50,6 +49,16 @@ def duplicate_adjustments(station, mappings, date_range=None):
             .values("cleaned_song_id")[:1]
         )
     )
+    if settings.ALLOW_REPEAT_SONG:
+        groups = (
+            votes.filter(source="sms", receipt_id__isnull=False, chart_show__kind="legacy")
+            .order_by().values("vote_date", "song_id", "receipt_id")
+            .annotate(extra=Count("id") - 1).filter(extra__gt=0)
+        )
+        extras = Counter()
+        for row in groups.iterator(chunk_size=500):
+            extras[(row["vote_date"], row["song_id"])] += row["extra"]
+        return extras
     groups = (
         votes.order_by()
         .values("vote_date", "song_id")
@@ -148,15 +157,16 @@ def update_song_tally(station, song_id, date):
         ai_status__in=("awaiting", "review"),
     ).count()
     count = max(0, count - excluded)
-    if not settings.ALLOW_REPEAT_SONG:
-        votes = RawVote.objects.filter(
-            station=station, vote_date=date, match_key__in=keys,
-            ai_status__in=("legacy", "approved"),
-        )
-        counts = votes.aggregate(
-            total=Count("id"), listeners=Count("user_id", distinct=True)
-        )
-        count = max(0, count - (counts["total"] - counts["listeners"]))
+    votes = RawVote.objects.filter(
+        station=station, vote_date=date, match_key__in=keys,
+        ai_status__in=("legacy", "approved"),
+    )
+    identity = "user_id"
+    if settings.ALLOW_REPEAT_SONG:
+        votes = votes.filter(source="sms", receipt_id__isnull=False, chart_show__kind="legacy")
+        identity = "receipt_id"
+    counts = votes.aggregate(total=Count("id"), distinct=Count(identity, distinct=True))
+    count = max(0, count - (counts["total"] - counts["distinct"]))
     if song.status != "verified" or not count:
         CleanedSongTally.objects.filter(
             station=station, date=date, cleaned_song=song

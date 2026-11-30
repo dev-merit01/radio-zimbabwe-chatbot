@@ -113,6 +113,21 @@ const assert = require("node:assert/strict");
       "Dark panel in " + section + ": " + surface,
     );
   }
+  await page.locator('nav [data-page="administration"]').click();
+  await page.getByRole("button", { name: /Connections & queues/ }).click();
+  await page.getByRole("heading", { name: "SMS gateways" }).waitFor();
+  await page.getByLabel("Enable SMS voting").check();
+  await page.getByRole("button", { name: "Save SMS settings" }).click();
+  await page.getByRole("button", { name: "Generate pairing code" }).click();
+  await page.getByLabel("Gateway name").fill("Browser test device");
+  await page.locator("#modal-submit").click();
+  const pairing = page.locator("#page-content [role=status] code");
+  await pairing.waitFor();
+  assert.match(await pairing.textContent(), /^[a-f0-9]{32}$/);
+  await page.locator('nav [data-page="incoming"]').click();
+  await page.getByLabel("Source", { exact: true }).selectOption("sms");
+  await page.getByRole("heading", { name: "Voting channels" }).waitFor();
+  assert.equal(await page.getByLabel("Source", { exact: true }).inputValue(), "sms");
   await page.reload();
   await page.locator("#connection").getByText("Connected", { exact: true }).waitFor();
   assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
