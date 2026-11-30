@@ -10,11 +10,11 @@
 <h2>{% if target %}Edit {{ target.user.username }}{% else %}Create {{ role_name|lower }} account{% endif %}</h2>
 {% if form.errors %}<div class="account-errors" role="alert" tabindex="-1" id="account-errors"><strong>Check the highlighted account details.</strong>{{ form.non_field_errors }}</div>{% endif %}
 <fieldset><legend>Account details</legend><div class="form-grid">
-<label>Username {{ form.username }}{{ form.username.errors }}</label>
-<div class="account-password">
+<div class="account-credential"><label for="{{ form.username.id_for_label }}">Username</label>{{ form.username }}{{ form.username.errors }}</div>
+<div class="account-credential account-password">
 <label for="{{ form.password.id_for_label }}">Password</label>
 <div class="password-controls">{{ form.password }}
-<button hidden type="button" id="toggle-account-password" class="button secondary" aria-controls="{{ form.password.id_for_label }}" aria-label="Show password">Show</button></div>
+<button hidden type="button" id="toggle-account-password" class="button secondary" aria-controls="{{ form.password.id_for_label }}" aria-label="Show password" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="m3 3 18 18"/></svg></button></div>
 <small id="{{ form.password.auto_id }}_helptext">{{ form.password.help_text }}</small>{{ form.password.errors }}
 </div>
 <label class="wide">Role description {{ form.role_description }}{{ form.role_description.errors }}</label></div></fieldset>

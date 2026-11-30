@@ -9,6 +9,9 @@ const path = require("node:path");
 (async () => {
   const files = {
     "/": ["index.html", "text/html"],
+    "/titlebar.html": ["titlebar.html", "text/html"],
+    "/titlebar.js": ["titlebar.js", "text/javascript"],
+    "/titlebar.css": ["titlebar.css", "text/css"],
     "/setup.js": ["setup.js", "text/javascript"],
     "/setup.css": ["setup.css", "text/css"],
     "/assets/airvote-icon.svg": ["assets/airvote-icon.svg", "image/svg+xml"],
@@ -112,6 +115,35 @@ const path = require("node:path");
     await damaged.getByRole("button", { name: "Connection settings" }).click();
     await damaged.getByLabel("Station server", { exact: true }).waitFor({ state: "visible" });
     await damaged.close();
+
+    const titlebar = await browser.newPage({ viewport: { width: 900, height: 40 } });
+    await titlebar.addInitScript(() => {
+      window.calls = [];
+      let maximized = false;
+      const frame = {
+        isMaximized: async () => maximized,
+        toggleMaximize: async () => { maximized = !maximized; },
+        minimize: async () => window.calls.push("minimize"),
+        close: async () => window.calls.push("close"),
+      };
+      window.__TAURI__ = {
+        window: { getCurrentWindow: () => frame },
+        core: { invoke: async (command, args) => window.calls.push([command, args.name]) },
+      };
+    });
+    await titlebar.goto(url + "/titlebar.html");
+    await titlebar.getByRole("button", { name: "Votes", exact: true }).click();
+    await titlebar.getByRole("button", { name: "Maximize", exact: true }).click();
+    await titlebar.getByRole("button", { name: "Restore down" }).click();
+    await titlebar.getByRole("button", { name: "Minimize", exact: true }).click();
+    await titlebar.getByRole("button", { name: "Close", exact: true }).click();
+    assert.deepEqual(await titlebar.evaluate(() => window.calls), [
+      ["open_title_menu", "Votes"], "minimize", "close",
+    ]);
+    assert.ok(await titlebar.evaluate(() =>
+      document.querySelector("#caption").offsetWidth > 0 && document.body.scrollWidth <= innerWidth
+    ));
+    await titlebar.close();
 
     const ordinary = await browser.newPage();
     await ordinary.goto(url);
