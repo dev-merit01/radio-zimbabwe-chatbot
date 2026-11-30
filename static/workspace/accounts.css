@@ -46,8 +46,8 @@
 .account-editor .form-grid { align-items: start; }
 .account-editor :is(.account-username,.account-password) { display: grid; align-content: start; gap: 5px; min-width: 0; font-size: .92rem; }
 .account-editor :is(.account-username,.account-password) > label { margin: 0; line-height: 1.5; font-size: inherit; }
-.account-editor .account-username input[name="username"],
-.account-editor .password-controls input[name="password"],
-.account-editor .password-controls button { margin: 0; min-height: 42px; height: 42px; box-sizing: border-box; font: inherit; }
+.account-editor .form-grid .account-username input[name="username"],
+.account-editor .form-grid .password-controls input[name="password"],
+.account-editor .form-grid .password-controls button { margin: 0; min-height: 42px; height: 42px; box-sizing: border-box; font: inherit; }
 .account-editor .password-controls input[name="password"] { flex: 1 1 0; }
 .account-editor .password-controls button { flex: 0 0 auto; }
