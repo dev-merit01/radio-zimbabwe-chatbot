@@ -1,0 +1,8 @@
+<resources>
+    <color name="workspace_bg">#F1F5FA</color>
+    <color name="workspace_ink">#172E4A</color>
+    <color name="workspace_muted">#4B627A</color>
+    <color name="workspace_accent">#15549C</color>
+    <color name="workspace_surface">#FFFFFF</color>
+    <color name="workspace_line">#D7E1ED</color>
+</resources>
