@@ -6,8 +6,9 @@ use std::{
 };
 use tauri::{
     menu::{MenuBuilder, SubmenuBuilder},
-    webview::{DownloadEvent, NewWindowResponse},
-    AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    webview::{DownloadEvent, NewWindowResponse, WebviewBuilder},
+    window::WindowBuilder, AppHandle, LogicalPosition, LogicalSize, Manager, Rect, Webview,
+    WebviewUrl, WebviewWindow, Window,
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_updater::UpdaterExt;
@@ -132,15 +133,14 @@ async fn connect_server(
         return Err("This address is not a compatible AirVote server.".into());
     }
     save_configuration(&config_path(&app)?, &server)?;
-    if let Some(old) = app.get_webview_window("workspace") {
+    if let Some(old) = app.get_window("workspace") {
         old.destroy()
             .map_err(|_| "Close the existing workspace and try again.")?;
     }
     let navigation_origin = server.clone();
     let download_origin = server.clone();
-    let workspace = WebviewWindowBuilder::new(&app, "workspace", WebviewUrl::External(server))
-        .title("AirVote")
-        .inner_size(1360.0, 900.0).min_inner_size(900.0, 600.0)
+    let content = WebviewBuilder::new("content", WebviewUrl::External(server))
+        .initialization_script("document.addEventListener('DOMContentLoaded', () => { document.documentElement.dataset.airvoteDesktop = ''; }, { once: true });")
         .incognito(true)
         .on_navigation(move |target| allowed_navigation(&navigation_origin, target))
         .on_new_window(|_, _| NewWindowResponse::Deny)
@@ -181,15 +181,86 @@ async fn connect_server(
                 }
                 _ => true,
             }
-        })
-        .build().map_err(|_| "The application window could not open. Restart AirVote and try again.")?;
-    workspace
-        .set_focus()
-        .map_err(|_| "Could not focus the workspace.")?;
+        });
+    create_workspace(&app, content).map_err(|err| format!("Could not open the workspace: {err}"))?;
     window
         .hide()
         .map_err(|_| "Could not close the connection screen.")?;
     Ok(())
+}
+
+const TITLE_HEIGHT: f64 = 40.0;
+
+fn disable_browser_menu(view: &Webview) -> tauri::Result<()> {
+    view.with_webview(|platform| unsafe {
+        // WebView2 owns the default menu, including on its error pages.
+        if let Ok(settings) = platform.controller().CoreWebView2().and_then(|web| web.Settings()) {
+            let _ = settings.SetAreDefaultContextMenusEnabled(false);
+        }
+    })
+}
+
+fn layout_workspace(window: &Window) -> tauri::Result<()> {
+    let size = window.inner_size()?.to_logical::<f64>(window.scale_factor()?);
+    if size.width < 1.0 || size.height <= TITLE_HEIGHT { return Ok(()); }
+    for (label, top, height) in [
+        ("titlebar", 0.0, TITLE_HEIGHT),
+        ("content", TITLE_HEIGHT, size.height - TITLE_HEIGHT),
+    ] {
+        if let Some(view) = window.get_webview(label) {
+            view.set_bounds(Rect {
+                position: LogicalPosition::new(0.0, top).into(),
+                size: LogicalSize::new(size.width, height).into(),
+            })?;
+        }
+    }
+    Ok(())
+}
+
+fn create_workspace(app: &AppHandle, content: WebviewBuilder<tauri::Wry>) -> tauri::Result<()> {
+    let window = WindowBuilder::new(app, "workspace")
+        .title("AirVote").decorations(false).shadow(true).visible(false)
+        .inner_size(1360.0, 900.0).min_inner_size(900.0, 600.0).build()?;
+    let result = (|| {
+        window.hide_menu()?;
+        let size = window.inner_size()?.to_logical::<f64>(window.scale_factor()?);
+        let title = window.add_child(
+            WebviewBuilder::new("titlebar", WebviewUrl::App("titlebar.html".into()))
+                .use_https_scheme(true)
+                .on_navigation(|url| url.as_str() == "https://tauri.localhost/titlebar.html")
+                .on_new_window(|_, _| NewWindowResponse::Deny),
+            LogicalPosition::new(0.0, 0.0), LogicalSize::new(size.width, TITLE_HEIGHT),
+        )?;
+        let view = window.add_child(content, LogicalPosition::new(0.0, TITLE_HEIGHT),
+            LogicalSize::new(size.width, (size.height - TITLE_HEIGHT).max(1.0)))?;
+        disable_browser_menu(&title)?;
+        disable_browser_menu(&view)?;
+        layout_workspace(&window)?;
+        window.show()?;
+        window.set_focus()?;
+        view.set_focus()
+    })();
+    if result.is_err() { let _ = window.destroy(); }
+    result
+}
+
+#[tauri::command]
+fn open_title_menu(webview: Webview, name: String, x: f64) -> Result<(), String> {
+    if webview.label() != "titlebar" || !x.is_finite() {
+        return Err("Unavailable menu".into());
+    }
+    let window = webview.window();
+    let menu = window.menu().ok_or("Application menu unavailable")?;
+    for item in menu.items().map_err(|e| e.to_string())? {
+        if let Some(submenu) = item.as_submenu() {
+            if submenu.text().map_err(|e| e.to_string())? == name {
+                if let Some(content) = window.get_webview("content") { let _ = content.set_focus(); }
+                return window.popup_menu_at(submenu, LogicalPosition::new(x, TITLE_HEIGHT))
+                    .map_err(|e| e.to_string());
+            }
+        }
+    }
+    Err("Unknown menu".into())
 }
 
 // Only user-requested connection settings expose the advanced URL field.
@@ -212,20 +283,19 @@ fn show_setup(app: &AppHandle) {
 // The native menu reuses the authorised navigation already present in the
 // station workspace. Do not pass user-supplied values into WebView evaluation.
 fn open_workspace_page(app: &AppHandle, page: &str) {
-    let script = match page {
-        "overview" => r#"document.querySelector('[data-page="overview"]')?.click();"#,
-        "incoming" => r#"document.querySelector('[data-page="incoming"]')?.click();"#,
-        "review" => r#"document.querySelector('[data-page="review"]')?.click();"#,
-        "catalogue" => r#"document.querySelector('[data-page="catalogue"]')?.click();"#,
-        "archives" => r#"document.querySelector('[data-page="archives"]')?.click();"#,
-        "administration" => r#"document.querySelector('[data-page="administration"]')?.click();"#,
-        "activity" => r#"document.querySelector('[data-page="activity"]')?.click();"#,
-        "connections" => r#"document.querySelector('[data-page="connections"]')?.click();"#,
-        _ => return,
-    };
-    if let Some(window) = app.get_webview_window("workspace") {
-        let _ = window.eval(script);
-        let _ = window.set_focus();
+    if !matches!(page, "overview" | "incoming" | "review" | "catalogue" | "archives"
+        | "administration" | "activity" | "connections") {
+        return;
+    }
+    let script = format!(r#"(() => {{
+        const link = document.querySelector('[data-workspace-page="{page}"], [data-page="{page}"]');
+        if (link) link.click();
+        else if (document.querySelector('nav [data-page="administration"]'))
+            location.assign('/?section={page}');
+    }})();"#);
+    if let Some(content) = app.get_webview("content") {
+        let _ = content.eval(&script);
+        let _ = content.set_focus();
     } else {
         show_setup(app);
     }
@@ -317,7 +387,7 @@ fn check_for_updates(app: &AppHandle, manual: bool) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(workspace) = app.get_webview_window("workspace") {
+            if let Some(workspace) = app.get_window("workspace") {
                 let _ = workspace.unminimize();
                 let _ = workspace.show();
                 let _ = workspace.set_focus();
@@ -327,7 +397,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Connecting::default())
         .manage(Updating::default())
-        .invoke_handler(tauri::generate_handler![get_configuration, connect_server, reveal_setup])
+        .invoke_handler(tauri::generate_handler![get_configuration, connect_server, reveal_setup, open_title_menu])
         .setup(|app| {
             // The signing public key is injected at compile time by the signed release
             // workflow. An unsigned development build cannot enable auto-updates.
@@ -336,6 +406,9 @@ pub fn run() {
                 .filter(|key| !key.is_empty())
             {
                 app.handle().plugin(tauri_plugin_updater::Builder::new().pubkey(key).build())?;
+            }
+            if let Some(setup) = app.get_webview("setup") {
+                disable_browser_menu(&setup)?;
             }
             let connection = SubmenuBuilder::new(app, "Application")
                 .text("connection", "Connection settings…")
@@ -428,7 +501,7 @@ pub fn run() {
             "connection" => show_setup(app),
             "check_updates" => check_for_updates(app, true),
             "view_fullscreen" => {
-                if let Some(window) = app.get_webview_window("workspace") {
+                if let Some(window) = app.get_window("workspace") {
                     if let Ok(fullscreen) = window.is_fullscreen() {
                         let _ = window.set_fullscreen(!fullscreen);
                     }
@@ -443,8 +516,8 @@ pub fn run() {
             "nav_tools_activity" => open_workspace_page(app, "activity"),
             "nav_tools_connections" => open_workspace_page(app, "connections"),
             "stations_switch" => {
-                if let Some(window) = app.get_webview_window("workspace") {
-                    let _ = window.eval("document.getElementById('station-select')?.focus();");
+                if let Some(window) = app.get_webview("content") {
+                    let _ = window.eval("document.querySelector('#station-select, #report-station')?.focus();");
                     let _ = window.set_focus();
                 } else {
                     show_setup(app);
@@ -464,9 +537,13 @@ pub fn run() {
             _ => {}
         })
         .on_window_event(|window, event| {
+            if window.label() == "workspace" && matches!(event,
+                tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }) {
+                let _ = layout_workspace(window);
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "setup" {
-                    if let Some(workspace) = window.app_handle().get_webview_window("workspace") {
+                    if let Some(workspace) = window.app_handle().get_window("workspace") {
                         api.prevent_close();
                         let _ = window.hide();
                         let _ = workspace.set_focus();

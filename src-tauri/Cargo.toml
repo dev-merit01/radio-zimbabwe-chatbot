@@ -1,6 +1,6 @@
 [package]
 name = "airvote"
-version = "2.4.1"
+version = "2.4.2"
 description = "AirVote for Windows"
 edition = "2021"
 rust-version = "1.85"
@@ -15,7 +15,7 @@ url = "2"
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
-tauri = { version = "=2.11.6", features = [] }
+tauri = { version = "=2.11.6", features = ["unstable"] }
 tauri-plugin-dialog = "=2.7.3"
 tauri-plugin-updater = "2"
 tauri-plugin-single-instance = "=2.4.5"

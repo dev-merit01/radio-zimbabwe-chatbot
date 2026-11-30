@@ -1,0 +1,30 @@
+#sidebar-divider { display: none; }
+@media (min-width: 701px) {
+  .airvote-workspace { --sidebar-width: 244px; }
+  .airvote-workspace .sidebar { width: var(--sidebar-width); }
+  .airvote-workspace .main-shell {
+    margin-left: var(--sidebar-width);
+    width: calc(100% - var(--sidebar-width));
+  }
+  #sidebar-divider {
+    display: block; position: fixed; z-index: 21; inset-block: 0;
+    left: calc(var(--sidebar-width) - 4px); width: 8px;
+    cursor: col-resize; touch-action: none; user-select: none;
+  }
+  #sidebar-divider:is(:hover, :focus-visible, .dragging)::before {
+    content: ""; position: absolute; inset: 0 3px; background: #488af2;
+  }
+  .sidebar.icon-rail { padding-inline: 6px; }
+  .sidebar.icon-rail :is(.station, .station-switch, .nav-label, .nav-count, .profile > div) { display: none; }
+  .sidebar.icon-rail nav { display: block; }
+  .sidebar.icon-rail .nav-item {
+    display: flex; align-items: center; justify-content: center; padding: 8px 0;
+    min-height: 40px; gap: 0; font-size: 0;
+  }
+  .sidebar.icon-rail .nav-item svg { display: block; flex: none; width: 20px; height: 20px; }
+  .sidebar.icon-rail .profile { flex-direction: column; gap: 6px; }
+  html[data-airvote-desktop] .airvote-workspace .topbar { display: none; }
+}
+@media (max-width: 700px) {
+  .sidebar .station { padding-right: 36px; }
+}

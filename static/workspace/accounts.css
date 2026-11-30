@@ -10,7 +10,7 @@
 .account-editor {margin-bottom:18px}
 .account-editor fieldset {margin:0 0 16px;padding:14px 0 0;border:none;border-top:1px solid var(--line);min-width:0}
 .account-editor legend {padding-right:10px;font-weight:700}
-.account-editor .form-grid {display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.account-editor .form-grid {display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .account-editor .wide {grid-column:1/-1}
 .account-editor label,.accounts-workspace .layout label {display:block;margin:5px 0;font-size:.92rem}
 .account-editor input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),.account-editor select,.accounts-workspace .layout input:not([type="hidden"]) {display:block;width:100%;box-sizing:border-box;background:var(--paper);color:var(--ink);font:inherit;border:1px solid var(--line);border-radius:7px;padding:10px;margin-top:5px}
@@ -36,8 +36,19 @@
 .privilege-list { margin-top: 10px; }
 .role-grid a[aria-current="page"] strong::after { content: " ✓"; }
 
-.account-password { min-width: 0; }
-.account-password .password-controls { display: flex; align-items: stretch; gap: 6px; }
-.account-editor .password-controls input[name="password"] { min-width: 0; margin-top: 0; }
-.password-controls button { min-width: 4rem; }
-.password-controls input::-ms-reveal { display: none; }
+@media (max-width: 600px) {
+  .account-editor .form-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.account-credential { min-width: 0; font-size: .92rem; }
+.account-editor .account-credential > label { margin: 0 0 5px; }
+.account-editor .form-grid .account-credential input[name] { height: 42px; margin: 0; }
+.password-controls { position: relative; }
+.account-editor .form-grid .password-controls input[name] { padding-right: 44px; }
+.password-controls button {
+  position: absolute; inset: 2px 2px 2px auto; width: 38px; min-height: 0;
+  padding: 0; display: grid; place-items: center; color: var(--ink);
+  border: 0; background: transparent; border-radius: 5px;
+}
+.password-controls button:hover { background: var(--line); }
+.password-controls input::-ms-reveal,
+.password-controls button[aria-pressed="false"] .eye-slash { display: none; }

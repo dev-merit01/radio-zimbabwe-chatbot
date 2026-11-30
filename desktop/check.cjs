@@ -16,7 +16,13 @@ const ajv = new Ajv({
 });
 assert.ok(ajv.validate(schema, config), JSON.stringify(ajv.errors, null, 2));
 const capability = read("src-tauri/capabilities/setup.json");
-assert.deepEqual(config.app.security.capabilities, ["setup"]);
+assert.deepEqual(config.app.security.capabilities, ["setup", "titlebar"]);
+const titlebar = read("src-tauri/capabilities/titlebar.json");
+assert.deepEqual(titlebar.webviews, ["titlebar"]);
+assert.equal(titlebar.windows, undefined);
+assert.equal(titlebar.remote, undefined);
+assert.equal(titlebar.local, true);
+assert.ok(titlebar.permissions.every(p => p === "allow-open-title-menu" || p.startsWith("core:window:")));
 assert.deepEqual(capability.windows, ["setup"]);
 assert.equal(capability.local, true);
 assert.equal(capability.remote, undefined);
