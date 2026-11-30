@@ -10,7 +10,10 @@
 <h2>{% if target %}Edit {{ target.user.username }}{% else %}Create {{ role_name|lower }} account{% endif %}</h2>
 {% if form.errors %}<div class="account-errors" role="alert" tabindex="-1" id="account-errors"><strong>Check the highlighted account details.</strong>{{ form.non_field_errors }}</div>{% endif %}
 <fieldset><legend>Account details</legend><div class="form-grid">
-<label>Username {{ form.username }}{{ form.username.errors }}</label>
+<div class="account-username">
+<label for="{{ form.username.id_for_label }}">Username</label>
+{{ form.username }}{{ form.username.errors }}
+</div>
 <div class="account-password">
 <label for="{{ form.password.id_for_label }}">Password</label>
 <div class="password-controls">{{ form.password }}
