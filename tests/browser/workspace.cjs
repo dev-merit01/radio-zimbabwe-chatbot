@@ -69,6 +69,16 @@ const assert = require("node:assert/strict");
   await page.getByRole("link", { name: "Create accounts", exact: true }).click();
   await page.locator('.role-grid a[href="?role=director"]').click();
   const password = page.getByLabel("Password", { exact: true });
+  const username = page.getByLabel("Username", { exact: true });
+  const usernameBox = await username.boundingBox();
+  const passwordBox = await password.boundingBox();
+  const toggleBox = await page.getByRole("button", { name: "Show password" }).boundingBox();
+  assert.ok(usernameBox && passwordBox && toggleBox);
+  if (passwordBox.x > usernameBox.x + usernameBox.width) {
+    assert.ok(Math.abs(usernameBox.y - passwordBox.y) <= 1, "Credential fields align vertically.");
+  }
+  assert.ok(Math.abs(usernameBox.height - passwordBox.height) <= 1, "Credential fields have equal height.");
+  assert.ok(Math.abs(toggleBox.y - passwordBox.y) <= 1 && Math.abs(toggleBox.height - passwordBox.height) <= 1, "Password toggle aligns with the input.");
   assert.equal(await password.getAttribute("type"), "password");
   await password.fill("Mavhunga@TM");
   await page.getByRole("button", { name: "Show password" }).click();
