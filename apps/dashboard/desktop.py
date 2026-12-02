@@ -24,7 +24,7 @@ def published_version():
     # Only publish a version hint. The installed client independently checks its
     # built-in release feed and verifies the installer signature.
     try:
-        response = requests.get(MANIFEST_URL, timeout=(3, 5))
+        response = requests.get(MANIFEST_URL, timeout=(8, 10))
         response.raise_for_status()
         manifest = response.json()
         version = manifest["version"]

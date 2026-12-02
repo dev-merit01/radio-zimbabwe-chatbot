@@ -64,7 +64,7 @@ document.addEventListener("DOMContentLoaded", () => {
     checking = true;
     try {
       const response = await fetch("/api/desktop/release", {
-        credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(15000),
+        credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(35000),
       });
       if (!response.ok) {
         if ([401, 403].includes(response.status)) dialog?.close();
