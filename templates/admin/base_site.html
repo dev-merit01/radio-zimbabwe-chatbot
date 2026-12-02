@@ -1,0 +1,5 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+{% block extrahead %}{{ block.super }}
+{% if request.user.is_authenticated %}<script defer src="{% static 'workspace/update-reminder.js' %}"></script>{% endif %}
+{% endblock %}

@@ -14,8 +14,9 @@
 {% if selected_station %}<input type="hidden" name="station" value="{{ selected_station.pk }}">{% endif %}
 {% if show %}<input type="hidden" name="show" value="{{ show.pk }}">{% endif %}
 {% if archived %}<input type="hidden" name="archived" value="1">{% endif %}
+<label>Catalogue year <select name="year"><option value="">All years</option>{% for year in catalogue_years %}<option value="{{ year }}"{% if request.GET.year == year|stringformat:"s" %} selected{% endif %}>{{ year }}</option>{% endfor %}</select></label>
 <label>Artist or song title <input type="search" name="q" maxlength="100" value="{{ request.GET.q }}"></label><button class="button secondary">Search</button></form>
-{% for song in records %}<div class="station-row"><div><strong>{{ song.title }}</strong><small>{{ song.artist }}</small></div></div>{% empty %}<p>No verified songs match this selection.</p>{% endfor %}
+{% for song in records %}<div class="station-row"><div><strong>{{ song.title }}</strong><small>{{ song.artist }} · Catalogue year {{ song.catalogue_year }}</small></div></div>{% empty %}<p>No verified songs match this selection.</p>{% endfor %}
 {% elif tab == "archives" %}
 <p>Chart editions are saved automatically when voting closes and outstanding vote checks are complete.</p>
 {% for chart in records %}<a class="station-row" href="{% querystring show=chart.chart_show_id archive=chart.pk tab='archives' page=None %}"><div><strong>{{ chart.chart_show.name }}</strong><small>{{ chart.week_start }} – {{ chart.week_end }}</small></div><span>{{ chart.total_votes }} votes</span></a>{% empty %}<p>No published editions for this selection.</p>{% endfor %}

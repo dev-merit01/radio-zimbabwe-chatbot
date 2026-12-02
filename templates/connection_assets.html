@@ -1,1 +1,2 @@
 {% load static %}<link rel="stylesheet" href="{% static 'workspace/connection.css' %}"><script defer src="{% static 'workspace/connection.js' %}"></script>
+{% if request.user.is_authenticated %}<script defer src="{% static 'workspace/update-reminder.js' %}"></script>{% endif %}

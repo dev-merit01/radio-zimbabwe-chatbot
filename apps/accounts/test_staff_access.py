@@ -329,7 +329,8 @@ class StaffAccessTests(TestCase):
         home = self.client.get(self.home, selection)
         self.assertNotContains(home, "workspace-queue-count")
         self.assertNotContains(home, "Awaiting review")
-        self.assertContains(home, "Appearance")
+        self.assertContains(home, "Themes")
+        self.assertContains(home, "Broadcast Executive")
 
     def test_presenter_editor_and_publication_are_independent(self):
         actor = self.create("presenter", ["view_eligible", "eligible"], programme=self.show.pk)

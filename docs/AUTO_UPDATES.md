@@ -1,7 +1,11 @@
 # AirVote automatic Windows updates
 
-AirVote 2.4.0 introduces native Tauri updater checks. The installed Windows application
-checks for a newer signed release on launch and offers **Install update** or **Later**.
+From AirVote 2.4.5, signed-in desktop workspaces check for a newer published Windows
+release when opened, every five minutes while visible, and on return to the window.
+The Kuiper Data Labs notice offers **Install update** and **Later**. Later snoozes
+that version for 30 minutes in the current session. The native updater confirms
+installation and verifies the signed package. The 2.4.4 client can show the hosted
+notice after refreshing the workspace and directs users to Help for this upgrade.
 Staff can also select **Help → Check for updates…**. Installation closes the Windows
 client, but the hosted voting system and vote worker continue processing votes.
 
@@ -55,7 +59,7 @@ stable auto-update release. This is intentional.
 2. Commit the new desktop changes and the refreshed `src-tauri/Cargo.lock`.
 3. Push to `main`. GitHub Actions builds, tests and publishes the *new version*.
    If its version already exists in Releases, publishing stops until it is bumped.
-4. AirVote detects the newer version the next time it starts. The user must
+4. Signed-in desktop workspaces detect the published release on their next check. The user must
    approve installation; it is not installed silently without consent.
 
 No OpenAI/Bird token or Railway credential is needed in the installer. Do not

@@ -6,15 +6,18 @@
   const account = document.documentElement.dataset.account;
   const KEY = account ? legacyKey + "." + account : legacyKey;
   const root = document.documentElement;
+  const themes = new Set(["light", "dark", "evergreen", "sandstone"]);
+  const scheme = theme => theme === "dark" ? "dark" : "light";
   let current = "light";
 
   try {
-    current = (localStorage.getItem(KEY) ?? localStorage.getItem(legacyKey)) === "dark" ? "dark" : "light";
+    const saved = localStorage.getItem(KEY) ?? localStorage.getItem(legacyKey);
+    if (themes.has(saved)) current = saved;
   } catch {
     // Privacy-restricted WebViews may block localStorage.
   }
   root.dataset.theme = current;
-  root.style.colorScheme = current;
+  root.style.colorScheme = scheme(current);
 
   function syncControls() {
     const dark = current === "dark";
@@ -34,10 +37,10 @@
   }
 
   function applyTheme(value) {
-    if (value !== "light" && value !== "dark") return;
+    if (!themes.has(value)) return;
     current = value;
     root.dataset.theme = value;
-    root.style.colorScheme = value;
+    root.style.colorScheme = scheme(value);
     try {
       localStorage.setItem(KEY, value);
     } catch {
@@ -74,9 +77,9 @@
     // Reflect changes from another AirVote tab while preserving this device's choice.
     window.addEventListener("storage", (event) => {
       if (event.key === KEY) {
-        current = event.newValue === "dark" ? "dark" : "light";
+        current = themes.has(event.newValue) ? event.newValue : "light";
         root.dataset.theme = current;
-        root.style.colorScheme = current;
+        root.style.colorScheme = scheme(current);
         syncControls();
       }
     });

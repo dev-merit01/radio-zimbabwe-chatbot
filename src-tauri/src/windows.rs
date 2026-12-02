@@ -114,10 +114,24 @@ async fn connect_server(
     }
     let navigation_origin = server.clone();
     let download_origin = server.clone();
+    let updater_handle = app.clone();
     let content = WebviewBuilder::new("content", WebviewUrl::External(server))
-        .initialization_script("document.addEventListener('DOMContentLoaded', () => { document.documentElement.dataset.airvoteDesktop = ''; }, { once: true });")
+        .initialization_script(concat!(
+            "document.addEventListener('DOMContentLoaded', () => { document.documentElement.dataset.airvoteDesktop = '",
+            env!("CARGO_PKG_VERSION"),
+            "'; }, { once: true });"
+        ))
         .incognito(true)
-        .on_navigation(move |target| allowed_navigation(&navigation_origin, target))
+        .on_navigation(move |target| {
+            if !allowed_navigation(&navigation_origin, target) {
+                return false;
+            }
+            if target.path() == "/desktop/check-for-update" {
+                check_for_updates(&updater_handle);
+                return false;
+            }
+            true
+        })
         .on_new_window(|_, _| NewWindowResponse::Deny)
         .on_download(move |webview, event| {
             match event {
@@ -276,17 +290,15 @@ fn open_workspace_page(app: &AppHandle, page: &str) {
 }
 
 // Checks run only in trusted native Rust; remote station pages get no updater IPC permissions.
-fn check_for_updates(app: &AppHandle, manual: bool) {
+fn check_for_updates(app: &AppHandle) {
     if option_env!("AIRVOTE_UPDATER_PUBLIC_KEY")
         .map(str::trim)
         .filter(|key| !key.is_empty())
         .is_none()
     {
-        if manual {
-            app.dialog()
-                .message("Secure updates have not been configured for this AirVote build.")
-                .show(|_| {});
-        }
+        app.dialog()
+            .message("Secure updates have not been configured for this AirVote build.")
+            .show(|_| {});
         return;
     }
 
@@ -296,9 +308,7 @@ fn check_for_updates(app: &AppHandle, manual: bool) {
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
         .is_err()
     {
-        if manual {
-            app.dialog().message("An update check is already in progress.").show(|_| {});
-        }
+        app.dialog().message("An update check is already in progress.").show(|_| {});
         return;
     }
 
@@ -315,7 +325,7 @@ fn check_for_updates(app: &AppHandle, manual: bool) {
                 let dialog_handle = handle.clone();
                 handle.dialog()
                     .message(format!(
-                        "AirVote {} is available. Install the signed update now? The application will close during installation.",
+                        "Kuiper Data Labs has released AirVote {}. Install the signed update now? The application will close during installation.",
                         update.version
                     ))
                     .buttons(MessageDialogButtons::OkCancelCustom(
@@ -342,17 +352,13 @@ fn check_for_updates(app: &AppHandle, manual: bool) {
             }
             Ok(None) => {
                 handle.state::<Updating>().0.store(false, Ordering::Release);
-                if manual {
-                    handle.dialog().message("AirVote is up to date.").show(|_| {});
-                }
+                handle.dialog().message("AirVote is up to date.").show(|_| {});
             }
             Err(_) => {
                 handle.state::<Updating>().0.store(false, Ordering::Release);
-                if manual {
-                    handle.dialog()
-                        .message("Could not check for AirVote updates. Check your internet connection and try again.")
-                        .show(|_| {});
-                }
+                handle.dialog()
+                    .message("Could not check for AirVote updates. Check your internet connection and try again.")
+                    .show(|_| {});
             }
         }
     });
@@ -462,11 +468,10 @@ pub fn run() {
                     .item(&help)
                     .build()?,
             )?;
-            check_for_updates(app.handle(), false);
             Ok(())
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "check_updates" => check_for_updates(app, true),
+            "check_updates" => check_for_updates(app),
             "view_fullscreen" => {
                 if let Some(window) = app.get_window("workspace") {
                     if let Ok(fullscreen) = window.is_fullscreen() {

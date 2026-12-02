@@ -40,7 +40,7 @@ class WorkspaceSecurityMiddleware:
                     return redirect(reverse("accounts:staff_home", query=query))
                 if request.path_info not in {
                     "/accounts/staff/", "/accounts/staff/accounts/", "/accounts/logout/",
-                    "/accounts/login/", "/api/desktop/status", "/healthz/",
+                    "/accounts/login/", "/api/desktop/status", "/api/desktop/release", "/healthz/",
                 }:
                     return HttpResponseForbidden("This page is restricted.")
             if not scoped_staff and (not profile or not station_exists(profile.station, active_only=True)):

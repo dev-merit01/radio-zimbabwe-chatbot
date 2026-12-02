@@ -18,7 +18,7 @@ class StationLicenceMiddleware:
     def __call__(self, request):
         path = request.path
         guarded = path == "/" or path.startswith("/admin/") or (path.startswith("/api/") and
-                                  path not in ("/api/desktop/status", "/api/licensing/status"))
+                                  path not in ("/api/desktop/status", "/api/desktop/release", "/api/licensing/status"))
         enforced = (getattr(settings, "AIRVOTE_COMPANY_LICENSING_ENFORCED", False)
                     or getattr(settings, "AIRVOTE_LICENSING_ENFORCED", False))
         if enforced and guarded and request.user.is_authenticated:

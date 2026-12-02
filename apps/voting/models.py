@@ -1,7 +1,9 @@
 import re
 import uuid
+from zoneinfo import ZoneInfo
 from django.conf import settings
 from django.db import models
+from django.db.models.functions import ExtractYear, Now
 from django.utils import timezone
 from apps.accounts.models import Station
 from .presentation import music_name
@@ -587,6 +589,10 @@ class StationSong(models.Model):
         return self.catalog_song.preview_url
 
 
+def current_catalogue_year():
+    return timezone.localdate(timezone=ZoneInfo("Africa/Harare")).year
+
+
 class CleanedSong(models.Model):
     """
     Canonical song entry after cleaning/verification.
@@ -608,6 +614,11 @@ class CleanedSong(models.Model):
         choices=Station.choices,
         default=Station.RADIO_ZIMBABWE,
         db_index=True,
+    )
+
+    catalogue_year = models.PositiveSmallIntegerField(
+        default=current_catalogue_year, db_index=True,
+        db_default=ExtractYear(Now()),
     )
 
     # Canonical display info
