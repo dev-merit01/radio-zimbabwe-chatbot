@@ -479,3 +479,27 @@ html[data-theme="dark"] .profile-page .panel { background: var(--paper); border-
 @media (prefers-reduced-motion: reduce) {
   html[data-theme="dark"] .theme-quick-toggle { transition: none; }
 }
+
+html[data-theme="evergreen"] {
+  --bg: #eef4f0; --paper: #fcfefc; --ink: #172e25; --muted: #486456;
+  --green: #246348; --green-dark: #184a35; --mint: #dfeee4; --line: #c6d8cc;
+}
+html[data-theme="sandstone"] {
+  --bg: #f4f0e9; --paper: #fffdf9; --ink: #352a24; --muted: #6c594b;
+  --green: #834725; --green-dark: #613219; --mint: #f1e3d3; --line: #d8cab9;
+}
+.theme-swatch--evergreen { background: linear-gradient(90deg, #246348 28%, #dfeee4 28%); }
+.theme-swatch--sandstone { background: linear-gradient(90deg, #834725 28%, #f1e3d3 28%); }
+html:is([data-theme="evergreen"], [data-theme="sandstone"]) .report-shell {
+  --accent: var(--green); --tint: var(--mint); --tint-text: var(--green-dark);
+}
+html:is([data-theme="evergreen"], [data-theme="sandstone"]) :is(.sidebar, .topbar, .panel, .appearance-dialog) {
+  background: var(--paper); color: var(--ink); border-color: var(--line);
+}
+html:is([data-theme="evergreen"], [data-theme="sandstone"]) :is(.nav-item.active, .nav-item:hover, .station) {
+  background: var(--mint); color: var(--green-dark);
+}
+html:is([data-theme="evergreen"], [data-theme="sandstone"]) :is(.button.primary, .metric:first-child) {
+  background: var(--green); border-color: var(--green); color: white;
+}
+html:is([data-theme="evergreen"], [data-theme="sandstone"]) .theme-option input { accent-color: var(--green); }

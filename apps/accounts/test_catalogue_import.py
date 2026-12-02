@@ -56,6 +56,21 @@ class CatalogueImportTests(TestCase):
         self.assertEqual(ReviewAudit.objects.filter(station=self.station, action="import_songs").count(), 1)
         self.assertFalse(self.preview(rows).context["import_preview"]["ready"])
 
+    def test_catalogue_year_rolls_over_in_harare_and_filters_existing_records(self):
+        from datetime import UTC, datetime
+        from unittest.mock import patch
+
+        from apps.voting.catalogue_additions import add_verified
+
+        for hour, title in [(21, "Closing Track"), (22, "Opening Track")]:
+            instant = datetime(2026, 12, 31, hour, tzinfo=UTC)
+            with patch("django.utils.timezone.now", return_value=instant):
+                add_verified(self.station, self.user, [("Band", title)], source="manual")
+        for year, title in [(2026, "Closing Track"), (2027, "Opening Track")]:
+            page = self.client.get(self.url + f"&year={year}")
+            self.assertEqual([(song.title, song.catalogue_year) for song in page.context["records"]],
+                             [(title, year)])
+
     def test_duplicate_at_confirmation_and_near_match_selection(self):
         def add(title):
             return self.client.post(self.url, {"action":"manual_song", "artist":"Band", "title":title})

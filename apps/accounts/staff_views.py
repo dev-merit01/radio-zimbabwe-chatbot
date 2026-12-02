@@ -21,6 +21,7 @@ from apps.voting.models import (
     SuspectedSpamVote,
     WeeklyChart,
 )
+from apps.voting.shared_catalogue import catalogue_year_options
 from apps.voting.pipeline import lock_station
 from .models import BroadcastStation, StaffAccess
 from .staff_forms import StaffAccountForm
@@ -316,6 +317,10 @@ def section_records(request, scope, tab):
         if scope["selected_station"]:
             stations = stations.filter(pk=scope["selected_station"].pk)
         records = scoped_catalogue(stations.values_list("pk", flat=True))
+        years = list(catalogue_year_options(records))
+        year = request.GET.get("year", "")
+        if year:
+            records = records.filter(catalogue_year=int(year)) if year in map(str, years) else records.none()
         records = records.filter(
             canonical_name__icontains=request.GET.get("q", "")[:100]
         ).order_by("artist", "title", "pk")
@@ -323,7 +328,10 @@ def section_records(request, scope, tab):
         records = shows.order_by("station", "name", "pk")
     else:
         return {}
-    return {"records": Paginator(records, 30).get_page(request.GET.get("page"))}
+    result = {"records": Paginator(records, 30).get_page(request.GET.get("page"))}
+    if tab == "catalogue":
+        result["catalogue_years"] = years
+    return result
 
 
 @transaction.atomic

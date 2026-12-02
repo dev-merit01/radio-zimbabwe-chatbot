@@ -118,7 +118,7 @@ class StaffAccess(models.Model):
     class Role(models.TextChoices):
         PRESENTER = "presenter", "Presenter"
         MANAGER = "manager", "Station manager"
-        DIRECTOR = "director", "Director"
+        DIRECTOR = "director", "Broadcast Executive"
         ADMIN = "admin", "Admin"
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,

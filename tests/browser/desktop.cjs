@@ -110,6 +110,40 @@ const path = require("node:path");
     await ordinary.getByText("Open AirVote from the installed Windows application.").waitFor();
     await ordinary.close();
 
+    const reminder = await browser.newPage();
+    await reminder.clock.install();
+    let installed = "2.4.5";
+    let version = "2.4.10";
+    await reminder.route("**/workspace-test", route => route.fulfill({
+      contentType: "text/html",
+      body: `<html data-airvote-desktop="${installed}"><script defer src="/reminder.js"></script></html>`,
+    }));
+    await reminder.route("**/reminder.js", route => route.fulfill({
+      path: path.join(__dirname, "../../static/workspace/update-reminder.js"),
+      contentType: "application/javascript",
+    }));
+    await reminder.route("**/api/desktop/release", route => route.fulfill({json: {version}}));
+    await reminder.goto(url + "/workspace-test");
+    const notice = reminder.getByRole("dialog");
+    await notice.getByText("Kuiper Data Labs has released AirVote 2.4.10 for Windows.").waitFor();
+    await notice.getByRole("button", {name: "Later"}).click();
+    await reminder.reload();
+    await reminder.clock.fastForward(25 * 60 * 1000);
+    assert.equal(await notice.count(), 0);
+    await reminder.clock.fastForward(5 * 60 * 1000);
+    await notice.waitFor();
+    await notice.getByRole("button", {name: "Install update"}).click();
+    await reminder.waitForURL("**/desktop/check-for-update");
+    installed = version;
+    await reminder.goto(url + "/workspace-test");
+    await reminder.clock.fastForward(35 * 60 * 1000);
+    assert.equal(await notice.count(), 0);
+    installed = "";
+    version = "2.5.0";
+    await reminder.reload();
+    await notice.getByText("To install this release", {exact: false}).waitFor();
+    await reminder.close();
+
     console.log("Desktop UI passed: automatic startup, private offline retry, native menus, window controls and missing bridge.");
   } finally {
     if (browser) await browser.close();

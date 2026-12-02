@@ -6,6 +6,7 @@ from apps.licensing import views as licensing
 
 urlpatterns = [
     path("desktop/status", desktop.status),
+    path("desktop/release", desktop.release),
     path("licensing/status", licensing.status),
     path("workspace/eligibility", eligibility.list_editions),
     path("workspace/eligibility/search", eligibility.search_candidates),

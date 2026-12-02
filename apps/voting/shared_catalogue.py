@@ -35,6 +35,10 @@ def directory_for(stations, preferred=None):
     return CleanedSong.objects.filter(pk__in=ids)
 
 
+def catalogue_year_options(songs):
+    return songs.order_by("-catalogue_year").values_list("catalogue_year", flat=True).distinct()
+
+
 def lock_catalogue(station):
     """Serialise simultaneous verified additions at different sister stations."""
     company = CompanyStation.objects.filter(station_slug=station).values("company_id")

@@ -5,7 +5,7 @@ from django.conf import settings
 from django.core.paginator import Paginator
 from django.db import IntegrityError, connection
 from django.db.models import Sum, Count, Q
-from apps.voting.shared_catalogue import verified_songs
+from apps.voting.shared_catalogue import catalogue_year_options, verified_songs
 from apps.charts.excel import chart_workbook
 from django.http import JsonResponse
 from django.utils import timezone
@@ -203,6 +203,12 @@ def songs(request):
         qs = qs.filter(status="verified")
     if status in {"pending", "verified", "rejected"}:
         qs = qs.filter(status=status)
+    years = list(catalogue_year_options(qs)) if request.GET.get("years") == "1" else []
+    year = request.GET.get("year")
+    if year:
+        if len(year) != 4 or not year.isascii() or not year.isdigit():
+            return JsonResponse({"error": "Choose a four-digit catalogue year."}, status=400)
+        qs = qs.filter(catalogue_year=int(year))
     q = request.GET.get("q", "").strip()[:100]
     if q:
         qs = qs.filter(canonical_name__icontains=q)
@@ -215,9 +221,11 @@ def songs(request):
     return JsonResponse(
         {
             **meta,
+            "years": years,
             "items": [
                 {
                     "id": s.id,
+                    "catalogue_year": s.catalogue_year,
                     "artist": combine_artist_credits(s.artist, None),
                     "primary_artist": split_artist_credits(s.artist)[0],
                     "featured_artists": split_artist_credits(s.artist)[1],

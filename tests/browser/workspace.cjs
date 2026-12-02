@@ -42,6 +42,13 @@ const assert = require("node:assert/strict");
     return img && img.getAttribute("src") === img.dataset.logoFallback;
   });
   assert.equal(await stationLogo.getAttribute("src"), fallbackLogo);
+  for (const theme of ["evergreen", "sandstone", "light"]) {
+    await page.getByRole("button", {name: "Themes", exact: true}).click();
+    await page.locator(`#appearance-dialog input[value="${theme}"]`).check();
+    await page.getByRole("button", {name: "Done", exact: true}).click();
+    await page.reload();
+    assert.equal(await page.locator("html").getAttribute("data-theme"), theme);
+  }
   // Both themes must work without changing navigation or voting state.
   assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
   assert.equal(
