@@ -47,9 +47,14 @@
   const stationInputs = [...form.querySelectorAll('input[name="stations"]')];
   if (form.dataset.role === "manager") stationInputs.forEach(input => { input.type = "radio"; });
   const specific = document.getElementById("specific-shows");
+  const songManagement = form.querySelector('input[value="verify_songs"]');
   const network = form.elements.network_access;
   const picker = form.querySelector("[data-show-picker]");
   const update = () => {
+    if (songManagement) {
+      songManagement.disabled = specific.checked;
+      if (specific.checked) songManagement.checked = false;
+    }
     const allStations = form.dataset.role === "director" || network?.checked;
     const selected = new Set(stationInputs.filter(input => input.checked).map(input => input.value));
     const stationPicker = form.querySelector("[data-station-picker]");

@@ -73,13 +73,14 @@ class StaffAccountForm(forms.Form):
             and (key != "verify_songs" or role == Role.MANAGER)
         ]
         self.fields["privileges"].choices = choices
-        self.initial["privileges"] = [
-            key for key, _ in choices if key in DEFAULTS[role]
-        ]
         actor_grant = access_for(actor)
         self.requires_specific_shows = bool(
             not actor.is_superuser and actor_grant and actor_grant.selected_shows_only
         )
+        self.initial["privileges"] = [
+            key for key, _ in choices if key in DEFAULTS[role]
+            and (key != "verify_songs" or not self.requires_specific_shows)
+        ]
         self.initial["selected_shows_only"] = self.requires_specific_shows
         if target:
             self.fields["password"].required = False
@@ -109,7 +110,7 @@ class StaffAccountForm(forms.Form):
             "view_review" not in privileges or data.get("selected_shows_only")
         ):
             self.add_error(
-                "privileges", "Song verification requires the review queue and access to all shows at the station."
+                "privileges", "Song management requires the review queue and access to all shows at the station."
             )
         username = data.get("username", "")
         users = get_user_model().objects.filter(username__iexact=username)

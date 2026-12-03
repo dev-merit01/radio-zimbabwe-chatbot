@@ -1,0 +1,19 @@
+<details>
+  <summary>Edit song</summary>
+  <form method="post">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="song_review">
+    <input type="hidden" name="song" value="{{ song.pk }}">
+    <label>Artist <input name="artist" value="{{ song.artist }}" required maxlength="240"></label>
+    <label>Title <input name="title" value="{{ song.title }}" required maxlength="240"></label>
+    <button class="button secondary" name="decision" value="edit">Save song</button>
+  </form>
+</details>
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="action" value="song_review">
+  <input type="hidden" name="song" value="{{ song.pk }}">
+  {% if song.status == "pending" %}<button class="button secondary" name="decision" value="verified">Verify song</button>{% endif %}
+  <button class="button secondary" name="decision" value="rejected">Reject song</button>
+  <a href="{% querystring merge_song=song.pk merge_q=None %}#merge-songs">Merge song</a>
+</form>

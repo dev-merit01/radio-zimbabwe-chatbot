@@ -588,24 +588,32 @@ def process_vote_with_ai(vote):
 
 def review_song(
     station, actor, song_id, action, target_id=None, artist=None, title=None,
-    *, pending_only=False,
+    *, station_only=False,
 ):
+    from .models import EditionCandidate
+
     with transaction.atomic():
         lock_catalogue(station)
         peers = catalogue_stations(station)
         # Rare editorial changes can affect mappings and published lists at several stations.
         for slug in sorted(peers):
             lock_station(slug)
-        if pending_only:
-            if action != "verified":
-                raise ValueError("Only pending song verification is allowed.")
-            song = CleanedSong.objects.get(pk=song_id, station=station, status="pending")
+        if station_only:
+            if action not in {"edit", "verified", "rejected", "merge"}:
+                raise ValueError("Unknown station song action.")
+            statuses = ("pending",) if action == "verified" else ("pending", "verified")
+            song = CleanedSong.objects.get(pk=song_id, station=station, status__in=statuses)
+            if (
+                MatchKeyMapping.objects.filter(cleaned_song=song).exclude(station=station).exists()
+                or EditionCandidate.objects.filter(song=song).exclude(edition__station=station).exists()
+            ):
+                raise ValueError("Another station uses this recording. Ask an administrator to review it.")
         else:
             song = CleanedSong.objects.filter(
                 Q(station=station) | Q(station__in=peers, status="verified")
             ).get(pk=song_id)
         related = CleanedSong.objects.filter(pk=song.pk)
-        if song.status == "verified":
+        if song.status == "verified" and not station_only:
             related = CleanedSong.objects.filter(
                 station__in=peers, status="verified",
                 artist__iexact=song.artist, title__iexact=song.title,
@@ -614,7 +622,6 @@ def review_song(
         # Do not silently remove, rename or unverify songs after the
         # presenter has published them in an official candidate list.
         if action in {"pending", "rejected", "merge", "edit"}:
-            from .models import EditionCandidate
             if EditionCandidate.objects.filter(
                 song_id__in=recording_ids, edition__status="locked",
             ).exists():
@@ -623,30 +630,32 @@ def review_song(
                     "Preserve the official edition and review changes separately."
                 )
         if action == "verified" and song.status != "verified":
-            existing = CleanedSong.objects.filter(
+            copies = CleanedSong.objects.filter(
                 station__in=peers, status="verified",
                 artist__iexact=song.artist, title__iexact=song.title,
-            ).order_by("pk").first()
+            )
+            existing = copies.filter(station=station).first() if station_only else copies.order_by("pk").first()
+            if station_only and not existing and copies.exists():
+                raise ValueError("Another station has a verified copy. Ask an administrator to merge the songs.")
             if existing:
-                if pending_only:
-                    raise ValueError("A verified copy already exists. Ask an administrator to merge the songs.")
                 action, target_id = "merge", existing.pk
         affected = list(recording_ids)
+        write_stations = (station,) if station_only else peers
         review_keys = list(MatchKeyMapping.objects.filter(
             station=station, cleaned_song_id__in=recording_ids
         ).values_list("match_key", flat=True))
         before = {"id": song.id, "name": song.canonical_name, "status": song.status}
         if action == "merge":
             target = CleanedSong.objects.get(
-                pk=target_id, station__in=peers, status="verified"
+                pk=target_id, station__in=write_stations, status="verified"
             )
             if target.pk in recording_ids:
                 raise ValueError("Choose a different target song.")
-            MatchKeyMapping.objects.filter(station__in=peers, cleaned_song_id__in=recording_ids).update(
+            MatchKeyMapping.objects.filter(station__in=write_stations, cleaned_song_id__in=recording_ids).update(
                 cleaned_song=target
             )
             affected.append(target.id)
-            # An administrator-confirmed merge is labelled evidence: future
+            # A reviewer-confirmed merge is labelled evidence: future
             # identical listener spellings can resolve without repeating the
             # same manual work. AI decisions alone never approve new aliases.
             from .catalogue_matching import normalise
@@ -709,7 +718,7 @@ def review_song(
                 ai_status="review",
             ).update(ai_status="approved")
         if action != "edit":
-            for slug in sorted(peers):
+            for slug in sorted(write_stations):
                 rebuild_tallies(slug, song_ids=affected)
         ReviewAudit.objects.create(
             station=station,

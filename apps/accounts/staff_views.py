@@ -197,12 +197,12 @@ def staff_home(request):
         raise PermissionDenied
     if request.GET.get("counted") == "1":
         require_privilege(user, "incoming")
+    if request.method == "POST" and tab in {"review", "catalogue"} and request.POST.get("action") == "song_review":
+        return staff_song_review(request)
     if request.method == "POST" and tab == "catalogue":
         response = catalogue_action(request, context)
         if response is not None:
             return response
-    elif request.method == "POST" and tab == "review" and request.POST.get("action") == "verify_song":
-        return verify_pending_song(request)
     elif request.method == "POST":
         subject = show
         if request.POST.get("programme"):
@@ -338,27 +338,58 @@ def section_records(request, scope, tab):
         result["pending_songs"] = Paginator(scope["pending_songs_query"], 30).get_page(
             request.GET.get("song_page")
         )
+    if tab in {"review", "catalogue"} and request.GET.get("merge_song"):
+        if scope["pending_songs_query"] is None:
+            raise PermissionDenied
+        station = scope["selected_station"].pk
+        source = get_object_or_404(
+            CleanedSong, pk=song_review_id(request.GET["merge_song"]), station=station,
+            status__in=("pending", "verified"),
+        )
+        result["merge_source"] = source
+        search = request.GET.get("merge_q", "").strip()[:100]
+        if search:
+            result["merge_targets"] = CleanedSong.objects.filter(
+                station=station, status="verified", canonical_name__icontains=search,
+            ).exclude(pk=source.pk).order_by("artist", "title", "pk")[:20]
     return result
 
 
+def song_review_id(key):
+    if not key.isascii() or not key.isdecimal() or len(key) > 18:
+        raise Http404
+    return int(key)
+
+
 @transaction.atomic
-def verify_pending_song(request):
+def staff_song_review(request):
     user = request.user
     user.staff_access = get_object_or_404(StaffAccess.objects.select_for_update(), user=user)
     scope = workspace_scope(request)
     if scope["pending_songs_query"] is None:
         raise PermissionDenied
-    key = request.POST.get("song", "")
-    if not key.isascii() or not key.isdecimal() or len(key) > 18:
-        raise Http404
+    decision = request.POST.get("decision")
+    success = {"edit": "Song updated.", "verified": "Song verified.", "rejected": "Song rejected.", "merge": "Songs merged."}
+    if decision not in success:
+        raise PermissionDenied
+    song_id = song_review_id(request.POST.get("song", ""))
+    target_id = song_review_id(request.POST.get("target", "")) if decision == "merge" else None
     try:
-        review_song(scope["selected_station"].pk, user, int(key), "verified", pending_only=True)
+        review_song(
+            scope["selected_station"].pk, user, song_id, decision, target_id=target_id,
+            artist=request.POST.get("artist"), title=request.POST.get("title"), station_only=True,
+        )
     except CleanedSong.DoesNotExist as exc:
         raise Http404 from exc
     except ValueError as exc:
         messages.error(request, str(exc))
     else:
-        messages.success(request, "Song verified.")
+        messages.success(request, success[decision])
+        if decision == "merge":
+            query = request.GET.copy()
+            query.pop("merge_song", None)
+            query.pop("merge_q", None)
+            return redirect(reverse("accounts:staff_home", query=query))
     return redirect(request.get_full_path())
 
 
