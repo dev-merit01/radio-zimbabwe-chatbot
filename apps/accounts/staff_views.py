@@ -16,13 +16,14 @@ from apps.charts.excel import chart_workbook
 from apps.charts.publishing import publish_edition
 from apps.dashboard.views import chart_today_for_show
 from apps.voting.models import (
+    CleanedSong,
     EligibleEdition,
     ReviewAudit,
     SuspectedSpamVote,
     WeeklyChart,
 )
 from apps.voting.shared_catalogue import catalogue_year_options
-from apps.voting.pipeline import lock_station
+from apps.voting.pipeline import lock_station, review_song
 from .models import BroadcastStation, StaffAccess
 from .staff_forms import StaffAccountForm
 from .staff_reporting import dashboard_context
@@ -200,6 +201,8 @@ def staff_home(request):
         response = catalogue_action(request, context)
         if response is not None:
             return response
+    elif request.method == "POST" and tab == "review" and request.POST.get("action") == "verify_song":
+        return verify_pending_song(request)
     elif request.method == "POST":
         subject = show
         if request.POST.get("programme"):
@@ -331,7 +334,32 @@ def section_records(request, scope, tab):
     result = {"records": Paginator(records, 30).get_page(request.GET.get("page"))}
     if tab == "catalogue":
         result["catalogue_years"] = years
+    if tab == "review" and scope["pending_songs_query"] is not None:
+        result["pending_songs"] = Paginator(scope["pending_songs_query"], 30).get_page(
+            request.GET.get("song_page")
+        )
     return result
+
+
+@transaction.atomic
+def verify_pending_song(request):
+    user = request.user
+    user.staff_access = get_object_or_404(StaffAccess.objects.select_for_update(), user=user)
+    scope = workspace_scope(request)
+    if scope["pending_songs_query"] is None:
+        raise PermissionDenied
+    key = request.POST.get("song", "")
+    if not key.isascii() or not key.isdecimal() or len(key) > 18:
+        raise Http404
+    try:
+        review_song(scope["selected_station"].pk, user, int(key), "verified", pending_only=True)
+    except CleanedSong.DoesNotExist as exc:
+        raise Http404 from exc
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Song verified.")
+    return redirect(request.get_full_path())
 
 
 @transaction.atomic

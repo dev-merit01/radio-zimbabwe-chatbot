@@ -4,7 +4,7 @@ from django.db.models import F
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 
-from apps.voting.models import SuspectedSpamVote
+from apps.voting.models import CleanedSong, SuspectedSpamVote
 from .context_processors import local_station_logo
 from .staff_policy import Role, access_for, permitted, shows_for, stations_for
 
@@ -57,6 +57,18 @@ def workspace_scope(request):
         .select_related("chart_show")
         .order_by("received_at", "pk")
     )
+    pending_songs = None
+    if (
+        station
+        and grant
+        and grant.role == Role.MANAGER
+        and not grant.selected_shows_only
+        and permitted(user, "view_review")
+        and permitted(user, "verify_songs")
+    ):
+        pending_songs = CleanedSong.objects.filter(
+            station=station.pk, status="pending"
+        ).order_by("artist", "title", "pk")
     nav = [
         (key, title, icon)
         for key, title, icon, right in SECTIONS
@@ -80,7 +92,11 @@ def workspace_scope(request):
         "report_station_logo_fallback": fallback,
         "workspace_nav": nav,
         "flags_query": flags,
-        "queue_count": flags.count() if permitted(user, "view_review") else None,
+        "pending_songs_query": pending_songs,
+        "queue_count": (
+            flags.count() + (pending_songs.count() if pending_songs is not None else 0)
+            if permitted(user, "view_review") else None
+        ),
     }
 
 

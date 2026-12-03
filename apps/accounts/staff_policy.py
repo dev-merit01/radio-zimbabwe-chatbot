@@ -17,6 +17,7 @@ PRIVILEGES = {
     "publish_eligible": "Publish eligible song lists",
     "export": "Export chart reports",
     "review": "Resolve flagged votes",
+    "verify_songs": "Verify pending songs at the assigned station",
     "publish": "Publish final charts",
     "shows": "Edit programme details and daily limits",
     "presenters": "Manage presenter accounts",
@@ -26,7 +27,7 @@ DEFAULTS = {
     Role.PRESENTER: ("view_overview", "view_shows", "view_eligible", "catalogue", "eligible", "publish_eligible", "export", "archives"),
     Role.MANAGER: ("view_overview", "view_shows", "view_eligible", "view_review", "catalogue", "publish_eligible", "incoming", "archives", "eligible", "export", "review", "publish", "shows"),
     Role.DIRECTOR: ("view_overview", "view_shows", "incoming", "export", "archives"),
-    Role.ADMIN: tuple(key for key in PRIVILEGES if key not in ("eligible", "publish_eligible")),
+    Role.ADMIN: tuple(key for key in PRIVILEGES if key not in ("eligible", "publish_eligible", "verify_songs")),
 }
 
 

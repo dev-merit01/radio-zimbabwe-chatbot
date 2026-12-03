@@ -21,6 +21,15 @@
 <p>Chart editions are saved automatically when voting closes and outstanding vote checks are complete.</p>
 {% for chart in records %}<a class="station-row" href="{% querystring show=chart.chart_show_id archive=chart.pk tab='archives' page=None %}"><div><strong>{{ chart.chart_show.name }}</strong><small>{{ chart.week_start }} – {{ chart.week_end }}</small></div><span>{{ chart.total_votes }} votes</span></a>{% empty %}<p>No published editions for this selection.</p>{% endfor %}
 {% elif tab == "review" %}
+{% if pending_songs != None %}
+<h3>Pending songs at {{ selected_station.name }}</h3>
+{% for song in pending_songs %}
+<article class="workspace-record"><strong>{{ song.title }}</strong><p>{{ song.artist }} · Catalogue year {{ song.catalogue_year }}</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="song" value="{{ song.pk }}"><button class="button secondary" name="action" value="verify_song">Verify song</button></form></article>
+{% empty %}<p>No songs awaiting verification.</p>{% endfor %}
+{% if pending_songs.has_other_pages %}<nav class="feed-pager" aria-label="Pending song pages">{% if pending_songs.has_previous %}<a href="{% querystring song_page=pending_songs.previous_page_number %}">Previous</a>{% endif %}<span>Page {{ pending_songs.number }} of {{ pending_songs.paginator.num_pages }}</span>{% if pending_songs.has_next %}<a href="{% querystring song_page=pending_songs.next_page_number %}">Next</a>{% endif %}</nav>{% endif %}
+<h3>Flagged votes</h3>
+{% endif %}
 {% for flag in records %}<article class="workspace-record"><strong>{{ flag.vote_text }}</strong><p>{{ flag.chart_show.name }} · {{ flag.reason }} · {{ flag.received_at|date:"d M Y H:i" }}</p>
 {% if 'review' in rights and not flag.chart_show.is_archived %}<form method="post">{% csrf_token %}<input type="hidden" name="action" value="review"><input type="hidden" name="flag" value="{{ flag.pk }}"><input type="hidden" name="programme" value="{{ flag.chart_show_id }}"><button class="button secondary" name="decision" value="release">Release</button> <button class="button secondary" name="decision" value="dismiss">Dismiss</button></form>{% endif %}</article>{% empty %}<p>No flagged votes awaiting review.</p>{% endfor %}
 {% elif tab == "shows" %}
