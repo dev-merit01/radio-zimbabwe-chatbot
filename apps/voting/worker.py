@@ -3,10 +3,11 @@
 import uuid
 from datetime import timedelta
 import requests
+from django.core.cache import cache
 from django.db import transaction, connection
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
-from .models import InboundEvent, VoteJob, OutboundMessage
+from .models import InboundEvent, VoteJob, VoteMatchingDiagnostic, OutboundMessage
 from .services import VotingService
 from .pipeline import process_vote
 from apps.bot.bird_client import replies_configured as bird_replies_configured
@@ -45,6 +46,33 @@ def claim(model):
         item.lease_until = now + timedelta(seconds=LEASE_SECONDS)
         item.save()
         return item
+
+
+def recover_provider_jobs():
+    """Resume failed verifications through the ordinary, idempotent matching queue."""
+    now = timezone.now()
+    failed = VoteJob.objects.filter(
+        state="failed", error="RuntimeError", vote__ai_status="awaiting",
+        vote__matching_diagnostic__decision="retry",
+        vote__matching_diagnostic__api_status="error",
+    )
+    healthy = VoteMatchingDiagnostic.objects.filter(
+        verification_method="openai", api_status="success",
+        model_used=OuterRef("vote__matching_diagnostic__model_used"),
+        updated_at__gt=OuterRef("updated_at"),
+    )
+    ids = list(failed.filter(Exists(healthy)).order_by("updated_at", "pk")
+               .values_list("pk", flat=True)[:20])
+    if not ids:
+        # During a sustained outage allow one additional attempt per 15 minutes
+        # across workers, even when no new listener submissions arrive.
+        oldest = failed.order_by("updated_at", "pk").values_list("pk", flat=True).first()
+        if oldest is None or not cache.add("airvote:matching:outage-probe", 1, 900):
+            return 0
+        ids = [oldest]
+    return failed.filter(pk__in=ids).update(
+        state="queued", available_at=now, updated_at=now, error="",
+    )
 
 
 def finish(item, **updates):
@@ -157,7 +185,7 @@ def run_one(model):
             "error": type(exc).__name__,
             "lease_until": None,
             "available_at": timezone.now()
-            + timedelta(seconds=min(900, 2**item.attempts * 5)),
+            + timedelta(seconds=min(900, 2**min(item.attempts, 8) * 5)),
             "updated_at": timezone.now(),
         }
         model.objects.filter(

@@ -426,7 +426,8 @@ def process_vote_with_ai(vote):
     reason = str(result.get("reasoning", ""))
     if reason.startswith(("LLM error:", "LLM response parsing error:")):
         record_matching_diagnostic(
-            vote, ranked, result, decision="retry", reason="provider_unavailable",
+            vote, ranked, result, decision="retry",
+            reason=result.get("_failure_reason", "provider_unavailable"),
         )
         raise RuntimeError("AI verification unavailable")
 
