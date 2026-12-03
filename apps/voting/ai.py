@@ -53,6 +53,26 @@ def get_openai_api_key() -> str:
     return api_key
 
 
+def provider_failure_reason(error):
+    """Expose only a known provider code or the numeric HTTP status."""
+    response = getattr(error, "response", None)
+    if response is None:
+        return "provider_unavailable"
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    detail = body.get("error") if isinstance(body, dict) else None
+    code = detail.get("code") if isinstance(detail, dict) else None
+    if isinstance(code, str) and code in {
+        "insufficient_quota", "invalid_api_key", "model_not_found",
+        "rate_limit_exceeded", "billing_hard_limit_reached",
+        "unsupported_parameter", "unsupported_value", "permission_denied",
+    }:
+        return code
+    return f"provider_http_{response.status_code}"
+
+
 def call_openai_api(system_prompt: str, user_prompt: str, *, response_format=None, model=None) -> str:
     """
     Call the configured OpenAI chat model and return JSON response text.
@@ -97,7 +117,7 @@ def call_openai_api(system_prompt: str, user_prompt: str, *, response_format=Non
             return choices[0].get("message", {}).get("content", "")
         return ""
     except requests.exceptions.RequestException as e:
-        logger.warning("OpenAI request failed (%s)", type(e).__name__)
+        logger.warning("OpenAI request failed (%s)", provider_failure_reason(e))
         raise
 
 
@@ -316,6 +336,7 @@ invent missing catalogue entries, and return JSON only."""
             "reasoning": f"LLM error: {type(e).__name__}",
             "_api_called": True,
             "_api_status": "error",
+            "_failure_reason": provider_failure_reason(e),
             "_api_latency_ms": max(0, round((time.monotonic() - started) * 1000)),
             "_model_used": model,
         }

@@ -10,7 +10,7 @@ from django.utils import timezone
 
 from apps.charts.auto_archive import archive_closed_shows
 from apps.voting.models import InboundEvent, OutboundMessage, VoteJob, WorkerHeartbeat
-from apps.voting.worker import run_one
+from apps.voting.worker import recover_provider_jobs, run_one
 
 
 class Command(BaseCommand):
@@ -81,6 +81,10 @@ class Command(BaseCommand):
                         archive_closed_shows()
                     except Exception:
                         logging.getLogger(__name__).exception("Automatic chart archiving will retry")
+                    try:
+                        recover_provider_jobs()
+                    except Exception:
+                        logging.getLogger(__name__).exception("Vote verification recovery will retry")
                     next_archive_check = time.monotonic() + 30
                 if options["once"]:
                     return
