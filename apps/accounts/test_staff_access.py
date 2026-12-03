@@ -5,7 +5,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from apps.accounts.models import AccountProfile, BroadcastStation, StaffAccess, PresenterAssignment
-from apps.voting.models import ChartShow
+from apps.voting.models import ChartShow, CleanedSong, ReviewAudit
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)
@@ -331,6 +331,47 @@ class StaffAccessTests(TestCase):
         self.assertNotContains(home, "Awaiting review")
         self.assertContains(home, "Themes")
         self.assertContains(home, "Broadcast Executive")
+
+    def test_station_manager_can_verify_only_pending_songs_at_their_station(self):
+        song = CleanedSong.objects.create(
+            station=self.station.pk, artist="Example Artist", title="Local pending song",
+            canonical_name="Example Artist - Local pending song",
+        )
+        other = CleanedSong.objects.create(
+            station=self.other.station, artist="Example Artist", title="Other pending song",
+            canonical_name="Example Artist - Other pending song",
+        )
+        manager = self.create("manager", ["view_review"])
+        url = self.home + "?tab=review"
+        action = {"action": "verify_song", "song": song.pk}
+        self.assertNotContains(self.client.get(url), song.title)
+        self.assertEqual(self.client.post(url, action).status_code, 403)
+
+        grant = manager.staff_access
+        grant.privileges = ["view_review", "verify_songs"]
+        grant.save(update_fields=["privileges"])
+        queue = self.client.get(url)
+        self.assertEqual(queue.context["queue_count"], 1)
+        self.assertContains(queue, song.title)
+        self.assertNotContains(queue, other.title)
+        self.assertEqual(self.client.post(url, {**action, "song": other.pk}).status_code, 404)
+
+        grant.selected_shows_only = True
+        grant.save(update_fields=["selected_shows_only"])
+        grant.shows.add(self.show)
+        self.assertNotContains(self.client.get(url), song.title)
+        self.assertEqual(self.client.post(url, action).status_code, 403)
+        grant.selected_shows_only = False
+        grant.save(update_fields=["selected_shows_only"])
+
+        self.assertRedirects(self.client.post(url, action), url)
+        self.assertEqual(self.client.post(url, action).status_code, 404)
+        song.refresh_from_db()
+        other.refresh_from_db()
+        self.assertEqual(song.status, "verified")
+        self.assertEqual(other.status, "pending")
+        self.assertEqual(ReviewAudit.objects.filter(actor=manager, action="verified").count(), 1)
+        self.assertEqual(self.client.get(url).context["queue_count"], 0)
 
     def test_presenter_editor_and_publication_are_independent(self):
         actor = self.create("presenter", ["view_eligible", "eligible"], programme=self.show.pk)

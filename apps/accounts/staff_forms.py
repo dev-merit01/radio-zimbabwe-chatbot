@@ -70,6 +70,7 @@ class StaffAccountForm(forms.Form):
             if permitted(actor, key)
             and (key not in {"presenters", "staff"} or role in {Role.ADMIN, Role.DIRECTOR})
             and (key != "staff" or role == Role.ADMIN)
+            and (key != "verify_songs" or role == Role.MANAGER)
         ]
         self.fields["privileges"].choices = choices
         self.initial["privileges"] = [
@@ -104,6 +105,12 @@ class StaffAccountForm(forms.Form):
         privileges = data.get("privileges", [])
         if "add_songs" in privileges and "catalogue" not in privileges:
             self.add_error("privileges", "Select View the song catalogue to allow song additions.")
+        if "verify_songs" in privileges and (
+            "view_review" not in privileges or data.get("selected_shows_only")
+        ):
+            self.add_error(
+                "privileges", "Song verification requires the review queue and access to all shows at the station."
+            )
         username = data.get("username", "")
         users = get_user_model().objects.filter(username__iexact=username)
         if self.target:

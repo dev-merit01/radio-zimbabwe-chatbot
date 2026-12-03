@@ -587,7 +587,8 @@ def process_vote_with_ai(vote):
 
 
 def review_song(
-    station, actor, song_id, action, target_id=None, artist=None, title=None
+    station, actor, song_id, action, target_id=None, artist=None, title=None,
+    *, pending_only=False,
 ):
     with transaction.atomic():
         lock_catalogue(station)
@@ -595,9 +596,14 @@ def review_song(
         # Rare editorial changes can affect mappings and published lists at several stations.
         for slug in sorted(peers):
             lock_station(slug)
-        song = CleanedSong.objects.filter(
-            Q(station=station) | Q(station__in=peers, status="verified")
-        ).get(pk=song_id)
+        if pending_only:
+            if action != "verified":
+                raise ValueError("Only pending song verification is allowed.")
+            song = CleanedSong.objects.get(pk=song_id, station=station, status="pending")
+        else:
+            song = CleanedSong.objects.filter(
+                Q(station=station) | Q(station__in=peers, status="verified")
+            ).get(pk=song_id)
         related = CleanedSong.objects.filter(pk=song.pk)
         if song.status == "verified":
             related = CleanedSong.objects.filter(
@@ -622,6 +628,8 @@ def review_song(
                 artist__iexact=song.artist, title__iexact=song.title,
             ).order_by("pk").first()
             if existing:
+                if pending_only:
+                    raise ValueError("A verified copy already exists. Ask an administrator to merge the songs.")
                 action, target_id = "merge", existing.pk
         affected = list(recording_ids)
         review_keys = list(MatchKeyMapping.objects.filter(
