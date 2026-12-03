@@ -1,11 +1,15 @@
+from importlib import import_module
 from io import BytesIO
+from types import SimpleNamespace
 from openpyxl import load_workbook
+from django.apps import apps
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from apps.accounts.models import AccountProfile, BroadcastStation, StaffAccess, PresenterAssignment
-from apps.voting.models import ChartShow, CleanedSong, ReviewAudit
+from apps.voting.models import ChartShow, CleanedSong, MatchKeyMapping, ReviewAudit
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)
@@ -180,7 +184,7 @@ class StaffAccessTests(TestCase):
     def test_defaults_and_privilege_changes_apply_to_open_sessions(self):
         self.client.force_login(self.admin)
         for role, expected in (
-            ("manager", {"view_overview", "view_shows", "view_eligible", "view_review", "catalogue", "publish_eligible", "review", "export", "archives", "publish", "shows", "eligible", "incoming"}),
+            ("manager", {"view_overview", "view_shows", "view_eligible", "view_review", "catalogue", "publish_eligible", "review", "export", "archives", "publish", "shows", "eligible", "incoming", "verify_songs"}),
             ("director", {"view_overview", "view_shows", "incoming", "export", "archives"}),
         ):
             page = self.client.get(self.accounts + "?role=" + role)
@@ -343,7 +347,7 @@ class StaffAccessTests(TestCase):
         )
         manager = self.create("manager", ["view_review"])
         url = self.home + "?tab=review"
-        action = {"action": "verify_song", "song": song.pk}
+        action = {"action": "song_review", "decision": "verified", "song": song.pk}
         self.assertNotContains(self.client.get(url), song.title)
         self.assertEqual(self.client.post(url, action).status_code, 403)
 
@@ -372,6 +376,75 @@ class StaffAccessTests(TestCase):
         self.assertEqual(other.status, "pending")
         self.assertEqual(ReviewAudit.objects.filter(actor=manager, action="verified").count(), 1)
         self.assertEqual(self.client.get(url).context["queue_count"], 0)
+
+    def test_manager_song_edits_rejections_and_merges_are_station_scoped(self):
+        def song(station, title, status="pending"):
+            return CleanedSong.objects.create(
+                station=station, artist="Test Artist", title=title,
+                canonical_name=f"Test Artist - {title}", status=status,
+            )
+
+        source = song(self.station.pk, "Pending Recording")
+        duplicate = song(self.station.pk, "Duplicate Recording")
+        target = song(self.station.pk, "Verified Original", "verified")
+        foreign = song(self.other.station, "Other Verified Original", "verified")
+        mapping = MatchKeyMapping.objects.create(
+            station=self.station.pk, cleaned_song=duplicate, match_key="artist::duplicate",
+            sample_display_name="Duplicate Recording",
+        )
+        actor = self.create("manager", ["view_review", "verify_songs", "catalogue"])
+        review = self.home + "?tab=review"
+        catalogue = self.home + "?tab=catalogue"
+        edit = {"action": "song_review", "song": source.pk, "decision": "edit",
+                "artist": "Test Artist", "title": "Correct Recording"}
+        self.assertRedirects(self.client.post(review, edit), review)
+        source.refresh_from_db()
+        self.assertEqual(source.title, "Correct Recording")
+
+        reject = {"action": "song_review", "song": source.pk, "decision": "rejected"}
+        self.assertEqual(self.client.post(review, {**reject, "song": foreign.pk}).status_code, 404)
+        self.assertRedirects(self.client.post(review, reject), review)
+        source.refresh_from_db()
+        self.assertEqual(source.status, "rejected")
+
+        choices = review + f"&merge_song={duplicate.pk}&merge_q=Verified+Original"
+        merge_page = self.client.get(choices)
+        self.assertContains(merge_page, 'value="merge">Merge into this song')
+        self.assertNotContains(merge_page, foreign.title)
+        merge = {"action": "song_review", "song": duplicate.pk, "decision": "merge"}
+        self.assertEqual(self.client.post(choices, {**merge, "target": foreign.pk}).status_code, 404)
+        self.assertRedirects(self.client.post(choices, {**merge, "target": target.pk}), review)
+        mapping.refresh_from_db()
+        duplicate.refresh_from_db()
+        self.assertEqual(mapping.cleaned_song, target)
+        self.assertEqual(duplicate.status, "rejected")
+
+        MatchKeyMapping.objects.create(
+            station=self.other.station, cleaned_song=target, match_key="artist::other",
+            sample_display_name="Verified Original",
+        )
+        self.assertContains(self.client.get(catalogue), "Edit song")
+        blocked = self.client.post(catalogue, {**edit, "song": target.pk}, follow=True)
+        self.assertContains(blocked, "Another station uses this recording.")
+        target.refresh_from_db()
+        self.assertEqual(target.title, "Verified Original")
+        self.assertEqual(
+            set(ReviewAudit.objects.filter(actor=actor).values_list("action", flat=True)),
+            {"edit", "rejected", "merge"},
+        )
+
+    def test_song_management_upgrade_preserves_read_only_and_show_scoped_grants(self):
+        manager = self.create("manager", ["view_review", "publish_eligible"])
+        read_only = self.create("manager", ["view_review"], username="read-only-manager")
+        show_only = self.create(
+            "manager", ["view_review", "review"], username="show-only-manager",
+            selected_shows_only="on", shows=[self.show.pk],
+        )
+        upgrade = import_module("apps.accounts.migrations.0012_manager_song_actions")
+        upgrade.grant_song_management(apps, SimpleNamespace(connection=connection))
+        self.assertIn("verify_songs", StaffAccess.objects.get(user=manager).privileges)
+        self.assertNotIn("verify_songs", StaffAccess.objects.get(user=read_only).privileges)
+        self.assertNotIn("verify_songs", StaffAccess.objects.get(user=show_only).privileges)
 
     def test_presenter_editor_and_publication_are_independent(self):
         actor = self.create("presenter", ["view_eligible", "eligible"], programme=self.show.pk)

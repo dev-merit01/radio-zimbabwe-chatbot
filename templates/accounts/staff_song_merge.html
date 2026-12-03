@@ -1,0 +1,24 @@
+<section id="merge-songs" aria-labelledby="merge-heading">
+  <h3 id="merge-heading">Merge {{ merge_source.title }} by {{ merge_source.artist }}</h3>
+  <p>Choose the verified song that should receive the source song’s vote mappings.</p>
+  <form method="get" action="#merge-songs" class="toolbar" role="search">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    <input type="hidden" name="merge_song" value="{{ merge_source.pk }}">
+    {% if show %}<input type="hidden" name="show" value="{{ show.pk }}">{% endif %}
+    <label>Artist or song title <input name="merge_q" type="search" maxlength="100" required value="{{ request.GET.merge_q }}"></label>
+    <button class="button secondary">Find verified songs</button>
+    <a href="{% querystring merge_song=None merge_q=None %}">Cancel merge</a>
+  </form>
+  {% if request.GET.merge_q %}
+    {% for target in merge_targets %}
+      <form method="post" class="station-row">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="song_review">
+        <input type="hidden" name="song" value="{{ merge_source.pk }}">
+        <input type="hidden" name="target" value="{{ target.pk }}">
+        <span>{{ target.title }} by {{ target.artist }}</span>
+        <button class="button secondary" name="decision" value="merge">Merge into this song</button>
+      </form>
+    {% empty %}<p>No verified songs at this station match that search.</p>{% endfor %}
+  {% endif %}
+</section>
