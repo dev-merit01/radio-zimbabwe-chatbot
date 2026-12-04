@@ -62,9 +62,6 @@ def workspace_scope(request):
         station
         and grant
         and grant.role == Role.MANAGER
-        and not grant.selected_shows_only
-        and permitted(user, "view_review")
-        and permitted(user, "verify_songs")
     ):
         pending_songs = CleanedSong.objects.filter(
             station=station.pk, status="pending"

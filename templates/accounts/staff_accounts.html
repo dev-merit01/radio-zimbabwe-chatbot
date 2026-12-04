@@ -33,8 +33,9 @@
 <div data-show-picker>{{ form.shows.errors }}<p id="show-picker-help" hidden></p>{{ form.shows }}</div>
 {% endif %}</fieldset>
 <fieldset><legend>Privileges</legend><p>Select the sections this person can open. To allow changes, also select the corresponding actions.</p>
-<button type="button" class="button secondary" id="read-only-account">Set read-only access</button><span class="preset-status" aria-live="polite" id="preset-status"></span><h3>View sections</h3><div class="privilege-list">{% for box in form.privileges %}{% if box.data.value in view_privileges %}<label>{{ box.tag }} {{ box.choice_label }}</label>{% endif %}{% endfor %}</div>
-<h3>Actions and administration</h3><div class="privilege-list">{% for box in form.privileges %}{% if box.data.value not in view_privileges %}<label>{{ box.tag }} {{ box.choice_label }}</label>{% endif %}{% endfor %}</div>{{ form.privileges.errors }}</fieldset>
+{% if role == "manager" %}<p>Every station manager can verify, edit, reject and merge song matches across their assigned station. Show selections apply to their other tools.</p>{% endif %}
+<button type="button" class="button secondary" id="read-only-account">{% if role == "manager" %}Set other privileges to read-only{% else %}Set read-only access{% endif %}</button><span class="preset-status" aria-live="polite" id="preset-status"></span><h3>View sections</h3><div class="privilege-list">{% for box in form.privileges %}{% if box.data.value not in form.included_privileges and box.data.value in view_privileges %}<label>{{ box.tag }} {{ box.choice_label }}</label>{% endif %}{% endfor %}</div>
+<h3>Actions and administration</h3><div class="privilege-list">{% for box in form.privileges %}{% if box.data.value not in form.included_privileges and box.data.value not in view_privileges %}<label>{{ box.tag }} {{ box.choice_label }}</label>{% endif %}{% endfor %}</div>{{ form.privileges.errors }}</fieldset>
 <div class="account-actions"><label>{{ form.active }} Account enabled</label><button class="button primary">{% if target %}Save changes{% else %}Create account{% endif %}</button></div>
 </form>
 {{ show_options|json_script:"account-show-options" }}

@@ -1,12 +1,13 @@
 from django import forms
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from apps.voting.models import ChartShow, ReviewAudit
 from .models import AccountProfile, BroadcastStation, PresenterAssignment, StaffAccess
-from .passwords import STAFF_PASSWORD_MIN_LENGTH, validate_staff_password
-from .staff_policy import DEFAULTS, PRIVILEGES, Role, permitted, shows_for, access_for
+from .passwords import STAFF_PASSWORD_MIN_LENGTH, login_attempt_key, validate_staff_password
+from .staff_policy import DEFAULTS, MANAGER_REVIEW_RIGHTS, PRIVILEGES, Role, permitted, shows_for, access_for
 
 
 class StaffAccountForm(forms.Form):
@@ -64,10 +65,11 @@ class StaffAccountForm(forms.Form):
             self.fields["shows"].queryset = self.available_shows
             if role == Role.DIRECTOR:
                 del self.fields["stations"]
+        self.included_privileges = MANAGER_REVIEW_RIGHTS if role == Role.MANAGER else frozenset()
         choices = [
             (key, label)
             for key, label in PRIVILEGES.items()
-            if permitted(actor, key)
+            if (permitted(actor, key) or key in self.included_privileges)
             and (key not in {"presenters", "staff"} or role in {Role.ADMIN, Role.DIRECTOR})
             and (key != "staff" or role == Role.ADMIN)
             and (key != "verify_songs" or role == Role.MANAGER)
@@ -79,7 +81,6 @@ class StaffAccountForm(forms.Form):
         )
         self.initial["privileges"] = [
             key for key, _ in choices if key in DEFAULTS[role]
-            and (key != "verify_songs" or not self.requires_specific_shows)
         ]
         self.initial["selected_shows_only"] = self.requires_specific_shows
         if target:
@@ -101,17 +102,14 @@ class StaffAccountForm(forms.Form):
                     assignment.chart_show_id if assignment else None
                 )
 
+    def clean_privileges(self):
+        return [right for right in self.cleaned_data["privileges"] if right not in self.included_privileges]
+
     def clean(self):
         data = super().clean()
         privileges = data.get("privileges", [])
         if "add_songs" in privileges and "catalogue" not in privileges:
             self.add_error("privileges", "Select View the song catalogue to allow song additions.")
-        if "verify_songs" in privileges and (
-            "view_review" not in privileges or data.get("selected_shows_only")
-        ):
-            self.add_error(
-                "privileges", "Song management requires the review queue and access to all shows at the station."
-            )
         username = data.get("username", "")
         users = get_user_model().objects.filter(username__iexact=username)
         if self.target:
@@ -163,6 +161,9 @@ class StaffAccountForm(forms.Form):
         user.username, user.is_active = data["username"], data["active"]
         if data.get("password"):
             user.set_password(data["password"])
+            if self.target:
+                key = login_attempt_key(user.username)
+                transaction.on_commit(lambda: cache.delete(key), robust=True)
         user.save()
         grant, _ = StaffAccess.objects.update_or_create(
             user=user,

@@ -4,6 +4,7 @@ from django.core.exceptions import PermissionDenied
 from .models import BroadcastStation, StaffAccess
 
 Role = StaffAccess.Role
+MANAGER_REVIEW_RIGHTS = frozenset({"view_review", "verify_songs"})
 PRIVILEGES = {
     "view_overview": "View overview and live charts",
     "view_shows": "View chart shows",
@@ -37,7 +38,17 @@ def access_for(user):
 
 def permitted(user, privilege):
     grant = access_for(user)
+    if grant and grant.role == Role.MANAGER and privilege in MANAGER_REVIEW_RIGHTS:
+        return True
     return user.is_superuser or bool(grant and privilege in grant.privileges)
+
+
+def can_delegate_privileges(actor, target):
+    rights = set(target.privileges)
+    if target.role == Role.MANAGER:
+        # Station-wide manager administration includes the role's built-in rights.
+        rights -= MANAGER_REVIEW_RIGHTS
+    return all(permitted(actor, key) for key in rights)
 
 
 def stations_for(user):
@@ -77,7 +88,7 @@ def grantable_roles(user):
     roles = []
     if permitted(user, "presenters"):
         roles.append(Role.PRESENTER)
-    if permitted(user, "staff") and access_for(user).role == Role.ADMIN:
+    if permitted(user, "staff") and access_for(user).role == Role.ADMIN and not access_for(user).selected_shows_only:
         roles.append(Role.MANAGER)
     return roles
 
