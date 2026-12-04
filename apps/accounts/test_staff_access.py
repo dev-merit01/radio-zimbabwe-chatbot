@@ -59,6 +59,58 @@ class StaffAccessTests(TestCase):
         self.assertEqual(str(user.pk), self.client.session.get("_auth_user_id"))
         return user
 
+    def test_manager_and_admin_sign_in_with_saved_password_and_phone_capitalization(self):
+        for role in ("manager", "admin"):
+            with self.subTest(role=role):
+                password = " Staff example! "
+                user = self.create(role, ["view_overview"], password=password)
+                self.client.logout()
+                response = self.client.post(reverse("accounts:login"), {
+                    "username": user.username.capitalize(), "password": password,
+                }, follow=True)
+                self.assertEqual(response.redirect_chain, [(self.home, 302)])
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(self.client.session["_auth_user_id"], str(user.pk))
+                self.assertContains(response, self.station.name)
+
+    def test_ambiguous_usernames_require_exact_case_and_disabled_accounts_stay_disabled(self):
+        users = get_user_model().objects
+        first = users.create_user("Case.Manager", password="First-Example")
+        second = users.create_user("case.manager", password="Second-Example")
+        users.create_user("Disabled.Admin", is_active=False, password="Disabled-Example")
+        for user in (first, second):
+            grant = StaffAccess.objects.create(user=user, role="manager")
+            grant.stations.add(self.station)
+        for spelling, password in (
+            ("CASE.MANAGER", "First-Example"), ("Case.Manager", "Second-Example"),
+            ("disabled.admin", "Disabled-Example"),
+        ):
+            response = self.client.post(reverse("accounts:login"), {"username": spelling, "password": password})
+            self.assertContains(response, "Invalid credentials")
+            self.assertNotIn("_auth_user_id", self.client.session)
+        self.client.post(reverse("accounts:login"), {"username": first.username, "password": "First-Example"})
+        self.assertEqual(self.client.session["_auth_user_id"], str(first.pk))
+
+    def test_staff_password_reset_clears_sign_in_lock_after_save(self):
+        from django.core.cache import cache
+        from .passwords import login_attempt_key
+
+        manager = self.create("manager")
+        cache.set(login_attempt_key(manager.username), 10, 900)
+        self.client.logout()
+        login_url = reverse("accounts:login")
+        credentials = {"username": manager.username, "password": "Replacement password!"}
+        self.assertEqual(self.client.post(login_url, credentials).status_code, 429)
+        self.client.force_login(self.admin)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(self.accounts + f"?edit={manager.staff_access.pk}", {
+                **credentials, "stations": [self.station.pk], "active": "on",
+            })
+        self.assertRedirects(response, self.accounts, fetch_redirect_response=False)
+        self.client.logout()
+        self.assertRedirects(self.client.post(login_url, credentials), self.home)
+        self.assertEqual(self.client.session["_auth_user_id"], str(manager.pk))
+
     def test_staff_password_minimum_in_form_creation_and_login(self):
         self.client.force_login(self.admin)
         for role in ("director", "manager", "presenter", "admin"):
@@ -145,6 +197,11 @@ class StaffAccessTests(TestCase):
         self.assertEqual(row.privileges, ["export"])
         self.assertContains(self.client.get(self.accounts), "delegated")
         self.assertFalse(row.network_access)
+
+    def test_show_limited_admin_cannot_delegate_station_wide_song_review(self):
+        self.create("admin", ["staff", "presenters"], selected_shows_only="true", shows=[self.show.pk])
+        self.assertEqual(self.client.get(self.accounts + "?role=manager").status_code, 403)
+        self.assertEqual(self.client.get(self.accounts + "?role=presenter").status_code, 200)
 
     def test_managed_presenter_is_bound_to_assigned_show(self):
         user = self.create("presenter", programme=self.show.pk)
@@ -345,15 +402,10 @@ class StaffAccessTests(TestCase):
             station=self.other.station, artist="Example Artist", title="Other pending song",
             canonical_name="Example Artist - Other pending song",
         )
-        manager = self.create("manager", ["view_review"])
+        manager = self.create("manager")
         url = self.home + "?tab=review"
         action = {"action": "song_review", "decision": "verified", "song": song.pk}
-        self.assertNotContains(self.client.get(url), song.title)
-        self.assertEqual(self.client.post(url, action).status_code, 403)
-
         grant = manager.staff_access
-        grant.privileges = ["view_review", "verify_songs"]
-        grant.save(update_fields=["privileges"])
         queue = self.client.get(url)
         self.assertEqual(queue.context["queue_count"], 1)
         self.assertContains(queue, song.title)
@@ -363,10 +415,8 @@ class StaffAccessTests(TestCase):
         grant.selected_shows_only = True
         grant.save(update_fields=["selected_shows_only"])
         grant.shows.add(self.show)
-        self.assertNotContains(self.client.get(url), song.title)
-        self.assertEqual(self.client.post(url, action).status_code, 403)
-        grant.selected_shows_only = False
-        grant.save(update_fields=["selected_shows_only"])
+        self.assertContains(self.client.get(url), song.title)
+        self.assertNotContains(self.client.get(url), other.title)
 
         self.assertRedirects(self.client.post(url, action), url)
         self.assertEqual(self.client.post(url, action).status_code, 404)
@@ -392,7 +442,7 @@ class StaffAccessTests(TestCase):
             station=self.station.pk, cleaned_song=duplicate, match_key="artist::duplicate",
             sample_display_name="Duplicate Recording",
         )
-        actor = self.create("manager", ["view_review", "verify_songs", "catalogue"])
+        actor = self.create("manager", ["catalogue"], selected_shows_only="on", shows=[self.show.pk])
         review = self.home + "?tab=review"
         catalogue = self.home + "?tab=catalogue"
         edit = {"action": "song_review", "song": source.pk, "decision": "edit",
@@ -434,12 +484,20 @@ class StaffAccessTests(TestCase):
         )
 
     def test_song_management_upgrade_preserves_read_only_and_show_scoped_grants(self):
-        manager = self.create("manager", ["view_review", "publish_eligible"])
-        read_only = self.create("manager", ["view_review"], username="read-only-manager")
-        show_only = self.create(
-            "manager", ["view_review", "review"], username="show-only-manager",
-            selected_shows_only="on", shows=[self.show.pk],
-        )
+        # Seed legacy grants as stored before the station-wide role policy.
+        def legacy_manager(username, privileges, show_only=False):
+            user = get_user_model().objects.create_user(username)
+            grant = StaffAccess.objects.create(
+                user=user, role="manager", privileges=privileges, selected_shows_only=show_only,
+            )
+            grant.stations.add(self.station)
+            if show_only:
+                grant.shows.add(self.show)
+            return user
+
+        manager = legacy_manager("manager", ["view_review", "publish_eligible"])
+        read_only = legacy_manager("read-only-manager", ["view_review"])
+        show_only = legacy_manager("show-only-manager", ["view_review", "review"], show_only=True)
         upgrade = import_module("apps.accounts.migrations.0012_manager_song_actions")
         upgrade.grant_song_management(apps, SimpleNamespace(connection=connection))
         self.assertIn("verify_songs", StaffAccess.objects.get(user=manager).privileges)

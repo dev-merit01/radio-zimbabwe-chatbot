@@ -19,8 +19,8 @@ class RegistrationForm(forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["station"].choices = station_choices(active_only=True)
-    password = forms.CharField(widget=forms.PasswordInput)
-    confirm_password = forms.CharField(widget=forms.PasswordInput)
+    password = forms.CharField(strip=False, widget=forms.PasswordInput)
+    confirm_password = forms.CharField(strip=False, widget=forms.PasswordInput)
 
     def clean_username(self):
         username = (self.cleaned_data.get("username") or "").strip()
@@ -67,7 +67,7 @@ class RegistrationForm(forms.Form):
 
 class LoginForm(forms.Form):
     username = forms.CharField(max_length=150)
-    password = forms.CharField(widget=forms.PasswordInput)
+    password = forms.CharField(strip=False, widget=forms.PasswordInput)
     chart_show = forms.ChoiceField(choices=(), required=False)
 
     def __init__(self, *args, **kwargs):

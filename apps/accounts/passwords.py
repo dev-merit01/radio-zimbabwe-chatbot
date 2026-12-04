@@ -1,5 +1,7 @@
 """Password policy for staff accounts provisioned by station administrators."""
 
+import hashlib
+
 from django.contrib.auth.password_validation import (
     MinimumLengthValidator,
     UserAttributeSimilarityValidator,
@@ -9,6 +11,10 @@ from django.contrib.auth.password_validation import (
 
 
 STAFF_PASSWORD_MIN_LENGTH = 5
+
+
+def login_attempt_key(username):
+    return "login:" + hashlib.sha256(username.casefold().encode()).hexdigest()
 
 
 def validate_staff_password(password, user=None):

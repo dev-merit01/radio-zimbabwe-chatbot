@@ -24,7 +24,7 @@
     for (const input of privileges) {
       input.checked = ["archives", "incoming", "catalogue"].includes(input.value) || input.value.startsWith("view_");
     }
-    presetStatus.textContent = "Read-only privileges selected.";
+    presetStatus.textContent = form.dataset.role === "manager" ? "Other privileges set to read-only." : "Read-only privileges selected.";
   });
   const shows = JSON.parse(document.getElementById("account-show-options").textContent);
   const byId = new Map(shows.map(show => [String(show.pk), show]));
@@ -47,14 +47,9 @@
   const stationInputs = [...form.querySelectorAll('input[name="stations"]')];
   if (form.dataset.role === "manager") stationInputs.forEach(input => { input.type = "radio"; });
   const specific = document.getElementById("specific-shows");
-  const songManagement = form.querySelector('input[value="verify_songs"]');
   const network = form.elements.network_access;
   const picker = form.querySelector("[data-show-picker]");
   const update = () => {
-    if (songManagement) {
-      songManagement.disabled = specific.checked;
-      if (specific.checked) songManagement.checked = false;
-    }
     const allStations = form.dataset.role === "director" || network?.checked;
     const selected = new Set(stationInputs.filter(input => input.checked).map(input => input.value));
     const stationPicker = form.querySelector("[data-station-picker]");

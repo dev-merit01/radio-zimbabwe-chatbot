@@ -33,6 +33,7 @@ from .staff_policy import (
     PRIVILEGES,
     shows_for,
     can_delegate_scope,
+    can_delegate_privileges,
     Role,
     access_for,
     grantable_roles,
@@ -74,7 +75,7 @@ def staff_accounts(request):
         row
         for row in accounts.order_by("user__username")
         if can_delegate_scope(actor, row)
-        and (actor.is_superuser or all(permitted(actor, key) for key in row.privileges))
+        and can_delegate_privileges(actor, row)
     ]
     if selected_station:
         visible = [
@@ -104,7 +105,7 @@ def staff_accounts(request):
             not can_delegate_scope(actor, target)
             or target.role not in roles
             or target.stations.exclude(pk__in=scope).exists()
-            or any(not permitted(actor, key) for key in target.privileges)
+            or not can_delegate_privileges(actor, target)
         ):
             raise PermissionDenied
     role = target.role if target else request.GET.get("role", roles[0])

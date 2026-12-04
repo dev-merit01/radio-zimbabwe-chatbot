@@ -1,5 +1,5 @@
 from django.contrib import messages
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.shortcuts import redirect, render
 from django.http import JsonResponse
@@ -20,6 +20,7 @@ def safe_next(request, value):
     )
 
 
+from .passwords import login_attempt_key
 from .forms import LoginForm, RegistrationForm
 from .models import station_choices, station_exists, station_label
 
@@ -35,9 +36,14 @@ def login_view(request):
         if form.is_valid():
             username = form.cleaned_data["username"]
             password = form.cleaned_data["password"]
-            throttle = (
-                "login:" + hashlib.sha256(username.casefold().encode()).hexdigest()
-            )
+            # Creation rejects case-only duplicates. Older databases can still
+            # contain them, in which case Django must use the exact spelling.
+            matches = list(get_user_model().objects.filter(
+                username__iexact=username
+            ).values_list("username", flat=True)[:2])
+            if len(matches) == 1:
+                username = matches[0]
+            throttle = login_attempt_key(username)
             try:
                 if cache.add(throttle, 1, 900):
                     attempts = 1
