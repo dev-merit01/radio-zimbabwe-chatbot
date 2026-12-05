@@ -105,6 +105,22 @@ class AdaptiveLearningTests(ReviewFixtures, TestCase):
         variant = self.submit("alternate", version, self.show)
         self.assertFalse(apply_learned_vote(variant, "awaiting"))
 
+    def test_title_only_sms_spelling_stops_when_another_artist_records_the_title(self):
+        phrase = "Brigt Horizon"
+        raw = self.submit("original-sms", phrase, channel="sms")
+        pending = self.send_to_review(raw).cleaned_song
+        review_song(raw.station, self.actor, pending.pk, "merge", self.song.pk)
+        accepted = self.submit("listener-sms", phrase, self.show, "sms")
+        with patch("apps.voting.ai.match_vote_with_llm", side_effect=AssertionError):
+            process_vote(accepted)
+            CleanedSong.objects.create(station="power_fm", artist="Second Artist",
+                                       title=self.song.title, status="verified")
+            ambiguous = self.submit("later-sms", phrase, self.show, "sms")
+            process_vote(ambiguous)
+        ambiguous.refresh_from_db()
+        self.assertEqual(ambiguous.ai_status, "review")
+        self.assertEqual(counts_for_show(self.show, accepted.vote_date, accepted.vote_date), {self.song.pk: 1})
+
     def test_queue_rotates_past_unmatchable_votes(self):
         # More than one page of unrelated review records must not starve a later match.
         for i in range(12):

@@ -78,7 +78,7 @@ def trusted_target(vote, stations):
     ).exclude(pk=song.pk).order_by().values_list("artist", "title")
     for other_artist, other_title in recordings.iterator():
         name, track = normalise(other_artist), normalise(other_title)
-        if ((not artist and title in (track, f"{name} {track}", f"{track} {name}"))
+        if ((not artist and (track == identity[1] or title in (track, f"{name} {track}", f"{track} {name}")))
                 or (artist and (artist, title) in ((name, track), (track, name)))
                 or (name, track) == identity):
             return None
@@ -212,7 +212,7 @@ def apply_learned_vote(vote, expected_status):
     with transaction.atomic():
         lock_catalogue(vote.station)
         lock_station(vote.station)
-        current = RawVote.objects.select_for_update().get(pk=vote.pk)
+        current = RawVote.objects.select_for_update().get(pk=vote.pk, station=vote.station)
         if current.ai_status != expected_status:
             return current.ai_status == "approved"
         target = trusted_target(current, catalogue_stations(current.station))
