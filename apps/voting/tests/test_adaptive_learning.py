@@ -212,6 +212,43 @@ class AdaptiveLearningTests(ReviewFixtures, TestCase):
         CleanedSong.objects.filter(pk=pending.pk).update(title="Changed identity")
         self.assertFalse(apply_learned_vote(other, "awaiting"))
 
+    def test_queue_resolves_full_catalogue_readings_without_learning_alias(self):
+        for i, text in enumerate(("Meridian - Bright Horizon", "Bright Horizon - Meridian",
+                                  "Meridian Bright Horizon", "Bright Horizon Meridian",
+                                  "Meridian_Bright Horizon")):
+            vote = self.submit(f"listener-{i}", text, self.show)
+            self.send_to_review(vote)
+            with patch("apps.voting.ai.match_vote_with_llm", side_effect=AssertionError):
+                self.assertTrue(apply_learned_vote(vote, "review"))
+            self.assertEqual(vote.matching_diagnostic.verification_method, "verified_catalogue")
+        self.assertFalse(SongAlias.objects.filter(reviewed_identity__isnull=False).exists())
+
+    def test_literal_queue_protects_competing_readings_and_rejections(self):
+        vote = self.submit("listener", "Meridian Bright Horizon", self.show)
+        pending = self.send_to_review(vote).cleaned_song
+        conflict = CleanedSong.objects.create(station="power_fm", artist="Another",
+                                              title="Meridian Bright Horizon", status="verified")
+        self.assertFalse(apply_learned_vote(vote, "review"))
+        conflict.delete()
+        pending.status = "rejected"
+        pending.save()
+        self.assertFalse(apply_learned_vote(vote, "review"))
+
+    def test_literal_queue_honours_duplicate_across_verified_station_copies(self):
+        first = self.submit("sms-user", "Bright Horizon - Meridian", self.show, "sms", "one-listener")
+        self.send_to_review(first)
+        self.assertTrue(apply_learned_vote(first, "review"))
+        CleanedSong.objects.create(station=self.show.station, artist=self.song.artist,
+                                   title=self.song.title, status="verified")
+        other = self.submit("wa-user", "Bright Horizon Meridian", self.show, "whatsapp", "one-listener")
+        self.send_to_review(other)
+        self.assertFalse(apply_learned_vote(other, "review"))
+        independent = self.submit("another-listener", "Meridian Bright Horizon", self.show)
+        self.send_to_review(independent)
+        self.assertFalse(apply_learned_vote(independent, "review"))
+        self.assertEqual(counts_for_show(self.show, first.vote_date, first.vote_date),
+                         {self.song.pk: 1})
+
     def test_edit_of_verified_record_learns_only_reviewed_submissions(self):
         vote = self.submit("first", self.song.canonical_name)
         other = self.submit("second")
