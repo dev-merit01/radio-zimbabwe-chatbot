@@ -1,0 +1,172 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from unittest import skipUnless
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.core.cache import cache
+from django.db import close_old_connections, connection, connections
+from django.test import TestCase, TransactionTestCase, override_settings
+
+from apps.charts.show_rankings import counts_for_show
+from apps.voting.adaptive_learning import apply_learned_vote, revisit_review_queue
+from apps.voting.models import (
+    ChartShow, CleanedSong, CleanedSongTally, EditionCandidate, EligibleEdition,
+    MatchKeyMapping, RawVote, ReviewAudit, SongAlias, WeeklyChart,
+)
+from apps.voting.pipeline import process_vote, review_song
+from apps.voting.services import VotingService
+
+
+class ReviewFixtures:
+    phrase = "Meridian - Brigt Horizon"
+
+    def setUp(self):
+        super().setUp()
+        self.actor = get_user_model().objects.create_user("reviewer")
+        self.song = CleanedSong.objects.create(
+            station="radio_zimbabwe", artist="Meridian", title="Bright Horizon", status="verified",
+        )
+        self.show = ChartShow.objects.create(station="national_fm", name="New music")
+        self.addCleanup(cache.delete_many, ["airvote:adaptive:tick", "airvote:adaptive:page"])
+
+    def submit(self, identity, text=None, show=None, channel="telegram", fingerprint=""):
+        station = show.station if show else "radio_zimbabwe"
+        service = VotingService(channel, identity, station, voter_fingerprint=fingerprint)
+        reply = service.handle_incoming_text(text or self.phrase, chart_show=show)
+        self.assertIn("Submission received", reply)
+        return RawVote.objects.filter(station=station, user__user_ref=identity).latest("pk")
+
+    def send_to_review(self, vote):
+        with patch("apps.voting.ai.match_vote_with_llm", return_value={"matched": False}):
+            process_vote(vote)
+        vote.refresh_from_db()
+        self.assertEqual(vote.ai_status, "review")
+        return MatchKeyMapping.objects.get(station=vote.station, match_key=vote.match_key)
+
+    def teach(self):
+        raw = self.submit("original")
+        pending = self.send_to_review(raw).cleaned_song
+        review_song(raw.station, self.actor, pending.pk, "merge", self.song.pk)
+        return raw
+
+
+@override_settings(AI_ALL_VOTES=True, ADAPTIVE_VOTE_LEARNING=True, ALLOW_REPEAT_SONG=False)
+class AdaptiveLearningTests(ReviewFixtures, TestCase):
+    def test_merge_resolves_sister_station_queue_and_new_ballot_once(self):
+        stranded = self.submit("stranded", show=self.show)
+        self.send_to_review(stranded)
+        original = self.teach()
+        live = self.submit("new", text=self.phrase.upper(), show=self.show)
+        with patch("apps.voting.ai.match_vote_with_llm", side_effect=AssertionError):
+            revisit_review_queue()
+            revisit_review_queue()
+            process_vote(live)
+            process_vote(live)
+        stranded.refresh_from_db()
+        self.assertEqual(stranded.ai_status, "approved")
+        self.assertEqual(counts_for_show(self.show, live.vote_date, live.vote_date), {self.song.pk: 2})
+        self.assertEqual(CleanedSongTally.objects.get(station=original.station, cleaned_song=self.song).count, 1)
+        self.assertFalse(CleanedSongTally.objects.filter(station=self.show.station).exists())
+        self.assertEqual(live.matching_diagnostic.verification_method, "human_confirmed")
+        self.assertEqual(live.matching_diagnostic.api_status, "not_called")
+
+    def test_two_channels_and_different_spellings_count_once(self):
+        self.teach()
+        # Both are admitted before either station mapping is known.
+        first = self.submit("sms-user", self.phrase, self.show, "sms", "same-person")
+        other = self.submit("wa-user", self.song.canonical_name, self.show, "whatsapp", "same-person")
+        process_vote(first)
+        with patch("apps.voting.ai.match_vote_with_llm", return_value={
+                "matched": True, "matched_song_id": self.song.pk, "confidence": "high"}):
+            process_vote(other)
+        other.refresh_from_db()
+        self.assertEqual(other.ai_status, "review")
+        self.assertEqual(counts_for_show(self.show, first.vote_date, first.vote_date), {self.song.pk: 1})
+
+    def test_archived_ineligible_or_conflicting_votes_stay_in_review(self):
+        self.teach()
+        vote = self.submit("next", show=self.show)
+        self.show.eligibility_enforced = True
+        self.show.save()
+        process_vote(vote)
+        vote.refresh_from_db()
+        self.assertEqual(vote.ai_status, "review")
+        edition = EligibleEdition.objects.create(
+            station=self.show.station, chart_show=self.show, chart_date=vote.vote_date,
+            status="locked", voting_start=vote.vote_date, voting_end=vote.vote_date,
+        )
+        EditionCandidate.objects.create(edition=edition, song=self.song)
+        archive = WeeklyChart.objects.create(
+            station=self.show.station, chart_show=self.show, week_start=vote.vote_date,
+            week_end=vote.vote_date, week_number=1, year=2026, is_finalized=True, total_votes=43,
+        )
+        self.assertFalse(apply_learned_vote(vote, "review"))
+        archive.refresh_from_db()
+        self.assertEqual(archive.total_votes, 43)
+        archive.delete()
+        competitor = CleanedSong.objects.create(station="national_fm", artist="Meridian",
+                                               title="Brigt Horizon", status="verified")
+        self.assertFalse(apply_learned_vote(vote, "review"))
+        competitor.delete()
+        self.assertTrue(apply_learned_vote(vote, "review"))
+
+    def test_unconfirmed_aliases_and_unrelated_broadcasters_have_no_authority(self):
+        self.teach()
+        vote = self.submit("waiting", show=self.show)
+        vote.station = "independent"
+        self.assertIsNone(apply_learned_vote(vote, "awaiting"))
+        vote.refresh_from_db()
+        with self.settings(ADAPTIVE_VOTE_LEARNING=False):
+            self.assertIsNone(apply_learned_vote(vote, "awaiting"))
+        alias = SongAlias.objects.get(song=self.song)
+        alias.reviewed_identity = None
+        alias.save()
+        self.assertIsNone(apply_learned_vote(vote, "awaiting"))
+
+    def test_pending_edit_requires_verification_and_later_renames_expire(self):
+        vote = self.submit("original")
+        pending = self.send_to_review(vote).cleaned_song
+        review_song(vote.station, self.actor, pending.pk, "edit", artist="Meridian", title="New Horizon")
+        self.assertFalse(SongAlias.objects.filter(reviewed_identity__isnull=False).exists())
+        review_song(vote.station, self.actor, pending.pk, "verified")
+        self.assertTrue(SongAlias.objects.filter(song=pending, reviewed_identity__isnull=False).exists())
+        other = self.submit("sister", show=self.show)
+        CleanedSong.objects.filter(pk=pending.pk).update(title="Changed identity")
+        self.assertFalse(apply_learned_vote(other, "awaiting"))
+
+    def test_edit_of_verified_record_learns_only_reviewed_submissions(self):
+        vote = self.submit("first")
+        other = self.submit("second")
+        mapping = self.send_to_review(vote)
+        mapping.cleaned_song = self.song
+        mapping.save()
+        review_song(vote.station, self.actor, self.song.pk, "edit", artist="Meridian", title="Brighter Horizon")
+        self.assertTrue(apply_learned_vote(vote, "review"))
+        other.refresh_from_db()
+        self.assertEqual(other.ai_status, "awaiting")
+
+
+@skipUnless(connection.vendor == "postgresql", "Requires real row locks")
+@override_settings(AI_ALL_VOTES=True, ADAPTIVE_VOTE_LEARNING=True, ALLOW_REPEAT_SONG=False)
+class ConcurrentAdaptiveLearningTests(ReviewFixtures, TransactionTestCase):
+    def test_two_matching_workers_approve_one_vote_once(self):
+        self.teach()
+        # Use the same station. TransactionTestCase can flush seeded station associations.
+        vote = self.submit("concurrent")
+        barrier = Barrier(2)
+
+        def run():
+            close_old_connections()
+            try:
+                submission = RawVote.objects.get(pk=vote.pk)
+                barrier.wait(timeout=10)
+                return apply_learned_vote(submission, "awaiting")
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = [pool.submit(run) for _ in range(2)]
+            self.assertEqual([future.result(timeout=20) for future in results], [True, True])
+        self.assertEqual(ReviewAudit.objects.filter(details__vote_id=vote.pk, details__method="human_confirmed").count(), 1)
+        self.assertEqual(CleanedSongTally.objects.get(cleaned_song=self.song).count, 2)

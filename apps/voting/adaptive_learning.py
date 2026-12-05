@@ -1,0 +1,203 @@
+"""Exact reuse of staff decisions. All counts still derive from accepted vote rows."""
+from django.conf import settings
+from django.core.cache import cache
+from django.db import transaction
+from django.db.models import Count, F, OuterRef, Q, Subquery, Sum
+from django.db.models.functions import Coalesce
+
+from .catalogue_matching import normalise, variants
+from .models import (
+    CleanedSong, EditionCandidate, EligibleEdition, MatchKeyMapping, RawSongTally,
+    RawVote, ReviewAudit, SongAlias, WeeklyChart,
+)
+from .services import parse_vote_input
+from .shared_catalogue import catalogue_stations, lock_catalogue
+from .station_vote_policy import voting_rules_for_station
+
+
+def expression(text):
+    parts = parse_vote_input(text)
+    return [normalise(part) for part in parts] if parts else None
+
+
+def remember_reviewed_votes(votes, target, actor):
+    for raw in votes.order_by("raw_input").values_list("raw_input", flat=True).distinct()[:100]:
+        key = normalise(raw)
+        parts = expression(raw)
+        if not key or len(key) > 512 or not parts:
+            continue
+        alias, _ = SongAlias.objects.get_or_create(
+            station=target.station, song=target, kind="full", normalised=key,
+            defaults={"value": raw, "source": "reviewer"},
+        )
+        alias.is_approved = True
+        alias.source = "reviewer"
+        # Punctuation can move the artist/title boundary while producing the
+        # same search key. A collision must not broaden the original approval.
+        if actor and actor.is_authenticated and expression(alias.value) == parts:
+            alias.reviewed_identity = [target.artist, target.title, parts]
+        alias.save(update_fields=["is_approved", "source", "reviewed_identity"])
+
+
+def aliases_for(vote):
+    return SongAlias.objects.filter(
+        normalised=normalise(vote.raw_input), station__in=catalogue_stations(vote.station),
+        station=F("song__station"), song__status="verified", kind="full", is_approved=True,
+    )
+
+
+def trusted_target(vote, aliases):
+    rows = list(aliases.select_related("song")[:2])
+    if len(rows) != 1:
+        return None
+    alias = rows[0]
+    song = alias.song
+    parts = expression(vote.raw_input)
+    if (not parts or alias.source != "reviewer" or
+            alias.reviewed_identity != [song.artist, song.title, parts] or
+            variants(parts[1]) != variants(song.title)):
+        return None
+    # Search the entire broadcaster directory for a competing literal reading.
+    # This also catches a new recording added after the human confirmation.
+    artist, title = parts
+    for other_artist, other_title in CleanedSong.objects.filter(
+        station__in=catalogue_stations(vote.station), status="verified",
+    ).exclude(pk=song.pk).order_by().values_list("artist", "title").iterator():
+        name, track = normalise(other_artist), normalise(other_title)
+        if ((not artist and title in (track, f"{name} {track}", f"{track} {name}"))
+                or (artist and (artist, title) in ((name, track), (track, name)))
+                or (name, track) == (normalise(song.artist), normalise(song.title))):
+            return None
+    if SongAlias.objects.filter(
+        station__in=catalogue_stations(vote.station), station=F("song__station"),
+        song__status="verified", is_approved=True, normalised=title, kind="title",
+    ).exclude(song=song).exists():
+        return None
+    return song
+
+
+def allowed_in_edition(vote, target):
+    show = vote.chart_show
+    if show and (show.station != vote.station or show.is_archived):
+        return False
+    archives = WeeklyChart.objects.filter(
+        station=vote.station, is_finalized=True,
+        week_start__lte=vote.vote_date, week_end__gte=vote.vote_date,
+    )
+    scope = Q(chart_show=show)
+    if not show or show.kind == "legacy":
+        scope |= Q(chart_show__isnull=True) | Q(chart_show__kind="legacy")
+    if archives.filter(scope).exists():
+        return False
+    if not show or not show.eligibility_enforced:
+        return True
+    editions = list(EligibleEdition.objects.filter(
+        station=vote.station, chart_show=show, status="locked",
+        voting_start__lte=vote.vote_date, voting_end__gte=vote.vote_date,
+    ).values_list("pk", flat=True)[:2])
+    return len(editions) == 1 and EditionCandidate.objects.filter(
+        edition_id=editions[0], song=target,
+    ).exists()
+
+
+def already_counted(vote, target):
+    policy = voting_rules_for_station(vote.station)
+    if policy["allow_repeat_song"]:
+        return False
+    listener = Q(user_id=vote.user_id)
+    if vote.voter_fingerprint:
+        listener |= Q(voter_fingerprint=vote.voter_fingerprint)
+    counted = RawVote.objects.filter(
+        listener, station=vote.station, vote_date=vote.vote_date,
+        ai_status__in=("approved", "legacy"),
+    ).exclude(pk=vote.pk)
+    if policy["repeat_scope"] == "show":
+        counted = counted.filter(chart_show_id=vote.chart_show_id)
+    keys = MatchKeyMapping.objects.filter(station=vote.station, cleaned_song=target)
+    return counted.filter(Q(match_key=vote.match_key) | Q(match_key__in=keys.values("match_key"))).exists()
+
+
+def can_assign_key(vote, mapping):
+    from .pipeline import unresolved_mapping
+
+    if mapping and (mapping.cleaned_song.station != vote.station or not unresolved_mapping(mapping)):
+        return False
+    history = RawVote.objects.filter(station=vote.station, match_key=vote.match_key)
+    if history.filter(ai_status__in=("legacy", "approved")).exists():
+        return False
+    # A legacy tally may contain imported votes without individual records.
+    # Assigning the key would give those historical totals a new identity.
+    receipt_count = history.filter(
+        Q(chart_show__isnull=True) | Q(chart_show__kind="legacy"), vote_date=OuterRef("date"),
+    ).order_by().values("vote_date").annotate(n=Count("id")).values("n")
+    return not RawSongTally.objects.filter(
+        station=vote.station, match_key=vote.match_key,
+    ).exclude(count=Coalesce(Subquery(receipt_count), 0)).exists()
+
+
+def apply_learned_vote(vote, expected_status):
+    """True if applied, False for unsafe evidence, None if ordinary matching should run."""
+    from .pipeline import lock_station, record_matching_diagnostic, update_song_tally
+
+    if not settings.ADAPTIVE_VOTE_LEARNING or not settings.AI_ALL_VOTES:
+        return None
+    if not aliases_for(vote).filter(reviewed_identity__isnull=False).exists():
+        return None
+    with transaction.atomic():
+        lock_catalogue(vote.station)
+        lock_station(vote.station)
+        current = RawVote.objects.select_for_update().get(pk=vote.pk)
+        if current.ai_status != expected_status:
+            return current.ai_status == "approved"
+        target = trusted_target(current, aliases_for(current))
+        if not target or not allowed_in_edition(current, target) or already_counted(current, target):
+            return False
+        mapping = MatchKeyMapping.objects.select_related("cleaned_song").filter(
+            station=current.station, match_key=current.match_key,
+        ).first()
+        previous_id = mapping.cleaned_song_id if mapping else None
+        if previous_id != target.pk:
+            if not can_assign_key(current, mapping):
+                return False
+            if mapping is None:
+                mapping = MatchKeyMapping(station=current.station, match_key=current.match_key,
+                                          sample_display_name=current.display_name)
+            mapping.cleaned_song = target
+            mapping.is_auto_mapped = True
+        mapping.vote_count = RawSongTally.objects.filter(
+            station=current.station, match_key=current.match_key,
+        ).aggregate(n=Sum("count"))["n"] or 0
+        mapping.save()
+        current.ai_status = "approved"
+        current.save(update_fields=["ai_status"])
+        if not current.chart_show_id or current.chart_show.kind == "legacy":
+            update_song_tally(current.station, target.pk, current.vote_date)
+        if previous_id and previous_id != target.pk:
+            CleanedSong.objects.filter(
+                pk=previous_id, status="pending", match_keys__isnull=True,
+                candidate_editions__isnull=True,
+            ).update(status="rejected")
+        ReviewAudit.objects.create(station=current.station, action="auto_match", details={
+            "method": "human_confirmed", "vote_id": current.pk,
+            "song_id": target.pk, "from_song_id": previous_id,
+        })
+        record_matching_diagnostic(current, [], {}, method="human_confirmed",
+                                   decision="approved", reason="reviewed_spelling", matched_song=target)
+        return True
+
+
+def revisit_review_queue():
+    if not settings.ADAPTIVE_VOTE_LEARNING or not settings.AI_ALL_VOTES:
+        return
+    # Across matching workers, examine at most one small page per interval.
+    if not cache.add("airvote:adaptive:tick", 1, 30):
+        return
+    queue = RawVote.objects.filter(ai_status="review")
+    cursor, ceiling = cache.get("airvote:adaptive:page") or (0, 0)
+    if not ceiling:
+        ceiling = queue.order_by("-pk").values_list("pk", flat=True).first() or 0
+    page = list(queue.filter(pk__gt=cursor, pk__lte=ceiling).order_by("pk")[:12])
+    for vote in page:
+        apply_learned_vote(vote, "review")
+    next_page = (page[-1].pk, ceiling) if len(page) == 12 else (0, 0)
+    cache.set("airvote:adaptive:page", next_page, None)
