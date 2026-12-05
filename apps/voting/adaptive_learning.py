@@ -90,6 +90,61 @@ def trusted_target(vote, stations):
     return song
 
 
+def literal_catalogue_target(vote, stations):
+    """Require a complete artist/title reading in the original listener text."""
+    parts = expression(vote.raw_input)
+    if not parts or not parts[1] or parts[0] == "unknown artist":
+        return None
+    artist, title = parts
+    phrase = f"{artist} {title}" if artist else title
+    # Every complete reading contains this token. Include Unicode rows because
+    # case and accent folding can produce a match without a literal substring.
+    token = max(phrase.split(), key=len)
+    possible = (Q(artist__icontains=token) | Q(title__icontains=token)
+                | Q(artist__regex=r"[^ -~]") | Q(title__regex=r"[^ -~]"))
+    songs = CleanedSong.objects.filter(possible, station__in=stations, status="verified")
+    candidates = []
+    for song in songs.only("id", "station", "artist", "title").order_by().iterator():
+        name, track = normalise(song.artist), normalise(song.title)
+        if not artist and title == track:
+            # Could be a title-only vote for another recording.
+            return None
+        if not name or not track or name == "unknown artist":
+            continue
+        if artist:
+            matches = (artist, title) in ((name, track), (track, name))
+        else:
+            matches = title in (f"{name} {track}", f"{track} {name}")
+        if matches:
+            candidates.append(song)
+    if not candidates:
+        return None
+    # Only identical catalogue credits can be copies. Different partitions,
+    # punctuation, versions or competing local IDs require staff review.
+    identities = {(song.artist.casefold(), song.title.casefold()) for song in candidates}
+    if len(identities) != 1:
+        return None
+    local = [song for song in candidates if song.station == vote.station]
+    choices = local or candidates
+    if len(choices) != 1:
+        return None
+    target = choices[0]
+    # A newly added local copy must never split an existing station tally.
+    if len(candidates) > 1 and MatchKeyMapping.objects.filter(
+        station=vote.station, cleaned_song_id__in=[song.pk for song in candidates],
+    ).exclude(cleaned_song=target).exists():
+        return None
+    if SongAlias.objects.filter(
+        station__in=stations, station=F("song__station"), is_approved=True,
+        song__status="verified",
+    ).filter(Q(kind="full", normalised=normalise(vote.raw_input)) |
+             Q(kind="title", normalised=normalise(target.title))).exclude(
+        song_id__in=[song.pk for song in candidates],
+    ).exists():
+        return None
+    return target
+
+
 def allowed_in_edition(vote, target):
     show = vote.chart_show
     if show and (show.station != vote.station or show.is_archived):
@@ -127,7 +182,10 @@ def already_counted(vote, target):
     ).exclude(pk=vote.pk)
     if policy["repeat_scope"] == "show":
         counted = counted.filter(chart_show_id=vote.chart_show_id)
-    keys = MatchKeyMapping.objects.filter(station=vote.station, cleaned_song=target)
+    keys = MatchKeyMapping.objects.filter(
+        station=vote.station, cleaned_song__station__in=catalogue_stations(vote.station),
+        cleaned_song__artist__iexact=target.artist, cleaned_song__title__iexact=target.title,
+    )
     return counted.filter(Q(match_key=vote.match_key) | Q(match_key__in=keys.values("match_key"))).exists()
 
 
@@ -207,7 +265,9 @@ def apply_learned_vote(vote, expected_status):
 
     if not settings.ADAPTIVE_VOTE_LEARNING or not settings.AI_ALL_VOTES:
         return None
-    if not aliases_for(vote, catalogue_stations(vote.station)).filter(reviewed_identity__isnull=False).exists():
+    if expected_status != "review" and not aliases_for(
+        vote, catalogue_stations(vote.station),
+    ).filter(reviewed_identity__isnull=False).exists():
         return None
     with transaction.atomic():
         lock_catalogue(vote.station)
@@ -215,9 +275,19 @@ def apply_learned_vote(vote, expected_status):
         current = RawVote.objects.select_for_update().get(pk=vote.pk, station=vote.station)
         if current.ai_status != expected_status:
             return current.ai_status == "approved"
-        target = trusted_target(current, catalogue_stations(current.station))
-        if not target:
-            return hold_for_review(current, "ambiguous_or_stale_spelling")
+        stations = catalogue_stations(current.station)
+        method, reason = "human_confirmed", "reviewed_spelling"
+        if expected_status == "review" and not aliases_for(current, stations).filter(
+            reviewed_identity__isnull=False,
+        ).exists():
+            target = literal_catalogue_target(current, stations)
+            if not target:
+                return None
+            method, reason = "verified_catalogue", "full_artist_and_title"
+        else:
+            target = trusted_target(current, stations)
+            if not target:
+                return hold_for_review(current, "ambiguous_or_stale_spelling")
         if not allowed_in_edition(current, target):
             return hold_for_review(current, "edition_ineligible_or_archived")
         if already_counted(current, target):
@@ -258,11 +328,11 @@ def apply_learned_vote(vote, expected_status):
                 candidate_editions__isnull=True,
             ).update(status="rejected")
         ReviewAudit.objects.create(station=current.station, action="auto_match", details={
-            "method": "human_confirmed", "vote_id": current.pk,
+            "method": method, "vote_id": current.pk,
             "song_id": target.pk, "from_song_id": previous_id,
         })
-        record_matching_diagnostic(current, [], {}, method="human_confirmed",
-                                   decision="approved", reason="reviewed_spelling", matched_song=target)
+        record_matching_diagnostic(current, [], {}, method=method,
+                                   decision="approved", reason=reason, matched_song=target)
         return True
 
 
@@ -277,10 +347,14 @@ def revisit_review_queue():
     if not ceiling:
         ceiling = queue.order_by("-pk").values_list("pk", flat=True).first() or 0
     page = list(queue.filter(pk__gt=cursor, pk__lte=ceiling).order_by("pk")[:12])
+    approved = 0
     for vote in page:
         try:
-            apply_learned_vote(vote, "review")
+            if apply_learned_vote(vote, "review"):
+                approved += 1
         except Exception:
             logger.exception("Adaptive review deferred for vote_id=%s", vote.pk)
+    if page:
+        logger.info("Adaptive review sweep examined=%d approved=%d", len(page), approved)
     next_page = (page[-1].pk, ceiling) if len(page) == 12 else (0, 0)
     cache.set("airvote:adaptive:page", next_page, None)
