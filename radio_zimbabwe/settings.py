@@ -211,6 +211,7 @@ VOTING_DAILY_LIMIT = env.int("VOTING_DAILY_LIMIT", default=5)
 ALLOW_REPEAT_SONG = env.bool("ALLOW_REPEAT_SONG", default=False)
 AUTO_AI_MATCH = env.bool("AUTO_AI_MATCH", default=False)
 # Opt-in production mode: every new valid vote must be AI checked before counting.
+ADAPTIVE_VOTE_LEARNING = env.bool("ADAPTIVE_VOTE_LEARNING", default=False)
 AI_ALL_VOTES = env.bool("AI_ALL_VOTES", default=False)
 
 # Explicit opt-in: reuse a recently OpenAI-confirmed listener spelling only

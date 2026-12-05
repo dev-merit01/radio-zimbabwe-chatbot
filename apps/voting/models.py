@@ -765,6 +765,8 @@ class SongAlias(models.Model):
     normalised = models.CharField(max_length=512, db_index=True)
     is_approved = models.BooleanField(default=False, db_index=True)
     source = models.CharField(max_length=24, default="reviewer")
+    # Exact identity and submission structure explicitly confirmed by a staff review.
+    reviewed_identity = models.JSONField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

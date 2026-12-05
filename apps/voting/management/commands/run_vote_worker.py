@@ -9,6 +9,7 @@ from django.db import connection
 from django.utils import timezone
 
 from apps.charts.auto_archive import archive_closed_shows
+from apps.voting.adaptive_learning import revisit_review_queue
 from apps.voting.models import InboundEvent, OutboundMessage, VoteJob, WorkerHeartbeat
 from apps.voting.worker import recover_provider_jobs, run_one
 
@@ -85,6 +86,10 @@ class Command(BaseCommand):
                         recover_provider_jobs()
                     except Exception:
                         logging.getLogger(__name__).exception("Vote verification recovery will retry")
+                    try:
+                        revisit_review_queue()
+                    except Exception:
+                        logging.getLogger(__name__).exception("Review queue learning will retry")
                     next_archive_check = time.monotonic() + 30
                 if options["once"]:
                     return
