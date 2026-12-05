@@ -134,6 +134,17 @@ class AdaptiveLearningTests(ReviewFixtures, TestCase):
         self.assertEqual(other.ai_status, "review")
         self.assertEqual(counts_for_show(self.show, first.vote_date, first.vote_date), {self.song.pk: 1})
 
+    def test_group_review_cannot_reapprove_a_cross_channel_duplicate(self):
+        self.teach()
+        first = self.submit("sms-user", self.phrase, self.show, "sms", "same-listener")
+        other = self.submit("wa-user", self.song.canonical_name, self.show, "whatsapp", "same-listener")
+        process_vote(first)
+        placeholder = self.send_to_review(other).cleaned_song
+        review_song(self.show.station, self.actor, placeholder.pk, "merge", self.song.pk)
+        other.refresh_from_db()
+        self.assertEqual(other.ai_status, "review")
+        self.assertEqual(counts_for_show(self.show, first.vote_date, first.vote_date), {self.song.pk: 1})
+
     def test_archived_ineligible_or_conflicting_votes_stay_in_review(self):
         self.teach()
         vote = self.submit("next", show=self.show)

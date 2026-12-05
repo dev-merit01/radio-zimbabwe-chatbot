@@ -728,7 +728,9 @@ def review_song(
         if action in {"verified", "merge"}:
             # Manual approval resolves reviewed (already AI-checked) votes,
             # but never silently approves votes whose AI jobs are still queued.
-            reviewed_votes.update(ai_status="approved")
+            from .adaptive_learning import approve_reviewed_group
+
+            approve_reviewed_group(reviewed_votes, station, target if action == "merge" else song)
         if action != "edit":
             for slug in sorted(write_stations):
                 rebuild_tallies(slug, song_ids=affected)

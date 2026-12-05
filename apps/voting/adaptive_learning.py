@@ -4,7 +4,7 @@ import logging
 from django.conf import settings
 from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Count, F, OuterRef, Q, Subquery, Sum
+from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
 
 from .catalogue_matching import normalise, variants
@@ -129,6 +129,31 @@ def already_counted(vote, target):
         counted = counted.filter(chart_show_id=vote.chart_show_id)
     keys = MatchKeyMapping.objects.filter(station=vote.station, cleaned_song=target)
     return counted.filter(Q(match_key=vote.match_key) | Q(match_key__in=keys.values("match_key"))).exists()
+
+
+def approve_reviewed_group(votes, station, target):
+    """Apply a group decision without re-counting a deferred duplicate."""
+    if not settings.ADAPTIVE_VOTE_LEARNING:
+        return votes.update(ai_status="approved")
+    policy = voting_rules_for_station(station)
+    if policy["allow_repeat_song"]:
+        return votes.update(ai_status="approved")
+    keys = MatchKeyMapping.objects.filter(station=station, cleaned_song=target)
+    listener = Q(user_id=OuterRef("user_id")) | (
+        ~Q(voter_fingerprint="") & Q(voter_fingerprint=OuterRef("voter_fingerprint"))
+    )
+    prior = RawVote.objects.filter(
+        listener, station=station, vote_date=OuterRef("vote_date"),
+        match_key__in=keys.values("match_key"),
+    ).filter(
+        Q(ai_status__in=("approved", "legacy")) |
+        Q(pk__lt=OuterRef("pk"), pk__in=votes.order_by().values("pk"))
+    )
+    if policy["repeat_scope"] == "show":
+        prior = prior.annotate(scope=Coalesce("chart_show_id", 0)).filter(
+            scope=Coalesce(OuterRef("chart_show_id"), 0),
+        )
+    return votes.filter(~Exists(prior)).update(ai_status="approved")
 
 
 def can_assign_key(vote, mapping):
