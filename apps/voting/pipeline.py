@@ -371,10 +371,9 @@ def process_vote_with_ai(vote):
     if RawVote.objects.filter(pk=vote.pk, ai_status__in=("approved", "review")).exists():
         return
 
-    from .adaptive_learning import already_counted, apply_learned_vote
+    from .adaptive_learning import aliases_for, already_counted, apply_learned_vote, hold_for_review
 
-    learned = apply_learned_vote(vote, "awaiting")
-    if learned is True:
+    if apply_learned_vote(vote, "awaiting") is not None:
         return
     station = vote.station
     from .matching_controls import options_for_station
@@ -383,7 +382,7 @@ def process_vote_with_ai(vote):
         station=station, match_key=vote.match_key,
         cleaned_song__station__in=catalogue_stations(station),
     ).first()
-    ranked = [] if learned is False else ranked_candidates(
+    ranked = ranked_candidates(
         station, vote.artist_normalized, vote.song_normalized,
         limit=control["shortlist_limit"],
     )
@@ -412,17 +411,14 @@ def process_vote_with_ai(vote):
     # Reusing a model-verified spelling is opt-in. It still must be unique in
     # the COMPLETE current station catalogue and compatible with any reviewed
     # match-key mapping. No cached event, count or listener identity is reused.
-    cached_song = None if learned is False else reusable_song(vote)
+    cached_song = reusable_song(vote)
     if cached_song and (
         cached_song.pk not in {song.pk for song in shortlist}
         or (mapping and not unresolved_mapping(mapping)
             and mapping.cleaned_song_id != cached_song.pk)
     ):
         cached_song = None
-    if learned is False:
-        result = {"matched": False, "confidence": "none",
-                  "reasoning": "Human-confirmed spelling requires review for this submission."}
-    elif cached_song:
+    if cached_song:
         result = {
             "matched": True, "matched_song_id": cached_song.pk,
             "confidence": "high",
@@ -481,6 +477,13 @@ def process_vote_with_ai(vote):
         lock_station(station)
         current = RawVote.objects.select_for_update().get(pk=vote.pk, station=station)
         if current.ai_status in ("approved", "review"):
+            return
+        if settings.ADAPTIVE_VOTE_LEARNING and aliases_for(
+            current, catalogue_stations(station),
+        ).filter(reviewed_identity__isnull=False).exists():
+            # A reviewer supplied new evidence during the provider call. The
+            # background sweep will re-evaluate it in catalogue/station lock order.
+            hold_for_review(current, "human_decision_during_ai_request")
             return
         mapping = MatchKeyMapping.objects.select_related("cleaned_song").filter(
             station=station, match_key=vote.match_key,
@@ -564,19 +567,18 @@ def process_vote_with_ai(vote):
         record_matching_diagnostic(
             current, ranked, result, cached=bool(cached_song),
             decision=current.ai_status,
-            reason=("human_match_blocked" if learned is False else "approved" if approved else
+            reason=("approved" if approved else
                     "safety_gate" if result.get("matched") is True else
                     "no_candidate" if not ranked else "model_no_match"),
             matched_song=chosen if approved else None,
         )
         LLMDecisionLog.objects.create(
             station=station, input_text=vote.raw_input,
-            input_type="human_review_gate" if learned is False else "cached_verified_vote" if cached_song else "raw_vote",
+            input_type="cached_verified_vote" if cached_song else "raw_vote",
             action="match" if approved else "new",
             confidence="high" if approved else result.get("confidence", "none"),
             reasoning=(
-                ("Human-confirmed review gate: " if learned is False else
-                 "Cached earlier OpenAI decision: " if cached_song
+                ("Cached earlier OpenAI decision: " if cached_song
                  else "AI per-vote decision: ") + reason
             )[:2000],
             matched_song=mapping.cleaned_song,
@@ -655,6 +657,7 @@ def review_song(
             station=station, cleaned_song_id__in=recording_ids
         ).values_list("match_key", flat=True))
         before = {"id": song.id, "name": song.canonical_name, "status": song.status}
+        previous_identity = (song.artist, song.title)
         if action == "merge":
             target = CleanedSong.objects.get(
                 pk=target_id, station__in=write_stations, status="verified"
@@ -706,15 +709,22 @@ def review_song(
         )
         edited_recording = action == "edit" and before["name"] != song.canonical_name
         if edited_recording or action in {"pending", "rejected", "merge"}:
-            SongAlias.objects.filter(song_id__in=recording_ids).filter(
-                reviewed_identity__isnull=False,
+            SongAlias.objects.filter(
+                song_id__in=recording_ids, reviewed_identity__isnull=False,
             ).update(reviewed_identity=None)
         if action in {"verified", "merge"} or (
             edited_recording and song.status == "verified" and settings.ADAPTIVE_VOTE_LEARNING
         ):
             from .adaptive_learning import remember_reviewed_votes
 
-            remember_reviewed_votes(reviewed_votes, target if action == "merge" else song, actor)
+            from .catalogue_matching import normalise
+
+            # Renaming a catalogue recording does not endorse every spelling
+            # mapped to it. Only its exact old identity is evidence on an edit.
+            edited_from = [normalise(part) for part in previous_identity] if edited_recording else None
+            remember_reviewed_votes(
+                reviewed_votes, target if action == "merge" else song, actor, edited_from=edited_from,
+            )
         if action in {"verified", "merge"}:
             # Manual approval resolves reviewed (already AI-checked) votes,
             # but never silently approves votes whose AI jobs are still queued.

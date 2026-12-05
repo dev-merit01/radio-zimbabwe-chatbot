@@ -71,6 +71,56 @@ class AdaptiveLearningTests(ReviewFixtures, TestCase):
         self.assertEqual(live.matching_diagnostic.verification_method, "human_confirmed")
         self.assertEqual(live.matching_diagnostic.api_status, "not_called")
 
+    def test_each_station_credits_only_its_own_chart(self):
+        self.teach()
+        stations = ("radio_zimbabwe", "national_fm", "power_fm", "classic_263",
+                    "central_radio", "khulumani_fm", "luzibo_radio")
+        with patch("apps.voting.ai.match_vote_with_llm", side_effect=AssertionError):
+            for n, station in enumerate(stations, 1):
+                show = ChartShow.objects.create(station=station, name="Voting test")
+                for i in range(n):
+                    vote = self.submit(f"listener-{i}", show=show)
+                    process_vote(vote)
+                    process_vote(vote)
+                with self.subTest(station=station):
+                    self.assertEqual(counts_for_show(show, vote.vote_date, vote.vote_date),
+                                     {self.song.pk: n})
+
+    def test_ambiguous_alias_and_changed_recording_version_stay_in_review(self):
+        self.teach()
+        other = CleanedSong.objects.create(station="power_fm", artist="Rival", title="Other", status="verified")
+        alias = SongAlias.objects.create(station=other.station, song=other, kind="full",
+                                        value=self.phrase, is_approved=True)
+        vote = self.submit("ambiguous", show=self.show)
+        with patch("apps.voting.ai.match_vote_with_llm", side_effect=AssertionError):
+            process_vote(vote)
+        vote.refresh_from_db()
+        self.assertEqual(vote.ai_status, "review")
+        alias.delete()
+        learned = SongAlias.objects.get(song=self.song)
+        version = self.phrase + " Live"
+        learned.value = version
+        learned.reviewed_identity["submission"][1] += " live"
+        learned.save()
+        variant = self.submit("alternate", version, self.show)
+        self.assertFalse(apply_learned_vote(variant, "awaiting"))
+
+    def test_queue_rotates_past_unmatchable_votes(self):
+        # More than one page of unrelated review records must not starve a later match.
+        for i in range(12):
+            vote = self.submit(f"other-{i}", f"Unfamiliar - Track {i}", self.show)
+            self.send_to_review(vote)
+        stranded = self.submit("stranded", show=self.show)
+        self.send_to_review(stranded)
+        self.teach()
+        revisit_review_queue()
+        stranded.refresh_from_db()
+        self.assertEqual(stranded.ai_status, "review")
+        cache.delete("airvote:adaptive:tick")
+        revisit_review_queue()
+        stranded.refresh_from_db()
+        self.assertEqual(stranded.ai_status, "approved")
+
     def test_two_channels_and_different_spellings_count_once(self):
         self.teach()
         # Both are admitted before either station mapping is known.
@@ -105,7 +155,7 @@ class AdaptiveLearningTests(ReviewFixtures, TestCase):
         archive.refresh_from_db()
         self.assertEqual(archive.total_votes, 43)
         archive.delete()
-        competitor = CleanedSong.objects.create(station="national_fm", artist="Meridian",
+        competitor = CleanedSong.objects.create(station="power_fm", artist="Meridian",
                                                title="Brigt Horizon", status="verified")
         self.assertFalse(apply_learned_vote(vote, "review"))
         competitor.delete()
@@ -136,7 +186,7 @@ class AdaptiveLearningTests(ReviewFixtures, TestCase):
         self.assertFalse(apply_learned_vote(other, "awaiting"))
 
     def test_edit_of_verified_record_learns_only_reviewed_submissions(self):
-        vote = self.submit("first")
+        vote = self.submit("first", self.song.canonical_name)
         other = self.submit("second")
         mapping = self.send_to_review(vote)
         mapping.cleaned_song = self.song
