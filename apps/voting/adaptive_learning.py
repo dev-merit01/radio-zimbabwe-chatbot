@@ -92,7 +92,10 @@ def trusted_target(vote, stations):
 
 def literal_catalogue_target(vote, stations):
     """Require a complete artist/title reading in the original listener text."""
-    parts = expression(vote.raw_input)
+    if any(delimiter in vote.raw_input for delimiter in ("#", ";", "\n")):
+        return None
+    # Listeners use underscores as spaces on station voting phones.
+    parts = expression(vote.raw_input.replace("_", " "))
     if not parts or not parts[1] or parts[0] == "unknown artist":
         return None
     artist, title = parts
@@ -105,7 +108,7 @@ def literal_catalogue_target(vote, stations):
     songs = CleanedSong.objects.filter(possible, station__in=stations, status="verified")
     candidates = []
     for song in songs.only("id", "station", "artist", "title").order_by().iterator():
-        name, track = normalise(song.artist), normalise(song.title)
+        name, track = normalise(song.artist.replace("_", " ")), normalise(song.title.replace("_", " "))
         if not artist and title == track:
             # Could be a title-only vote for another recording.
             return None
