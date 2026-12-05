@@ -214,7 +214,8 @@ class AdaptiveLearningTests(ReviewFixtures, TestCase):
 
     def test_queue_resolves_full_catalogue_readings_without_learning_alias(self):
         for i, text in enumerate(("Meridian - Bright Horizon", "Bright Horizon - Meridian",
-                                  "Meridian Bright Horizon", "Bright Horizon Meridian")):
+                                  "Meridian Bright Horizon", "Bright Horizon Meridian",
+                                  "Meridian_Bright Horizon")):
             vote = self.submit(f"listener-{i}", text, self.show)
             self.send_to_review(vote)
             with patch("apps.voting.ai.match_vote_with_llm", side_effect=AssertionError):
