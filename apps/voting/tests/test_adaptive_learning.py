@@ -71,6 +71,27 @@ class AdaptiveLearningTests(ReviewFixtures, TestCase):
         self.assertEqual(live.matching_diagnostic.verification_method, "human_confirmed")
         self.assertEqual(live.matching_diagnostic.api_status, "not_called")
 
+    def test_assisted_review_needs_exact_expression_and_prior_show_count(self):
+        original = self.teach()
+        alias = SongAlias.objects.get(song=self.song, kind="full")
+        alias.source = "catalogue_history"
+        alias.save(update_fields=["source"])
+        elsewhere = self.submit("elsewhere", show=self.show)
+        self.assertFalse(apply_learned_vote(elsewhere, "awaiting"))
+        original.refresh_from_db()
+        self.assertEqual(original.ai_status, "approved")
+        same = self.submit("same")
+        self.assertTrue(apply_learned_vote(same, "awaiting"))
+        self.assertEqual(same.matching_diagnostic.verification_method, "catalogue_history")
+        changed = self.submit("changed", "Meridian  -  Brigt Horizon")
+        self.assertFalse(apply_learned_vote(changed, "awaiting"))
+        competitor = CleanedSong.objects.create(station=self.song.station, artist="Second",
+                                               title="Different", status="verified")
+        MatchKeyMapping.objects.filter(station=original.station, match_key=original.match_key).update(
+            cleaned_song=competitor)
+        conflict = self.submit("conflict")
+        self.assertFalse(apply_learned_vote(conflict, "awaiting"))
+
     def test_each_station_credits_only_its_own_chart(self):
         self.teach()
         stations = ("radio_zimbabwe", "national_fm", "power_fm", "classic_263",

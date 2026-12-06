@@ -58,7 +58,21 @@ def trusted_target(vote, stations):
     alias = rows[0]
     song = alias.song
     parts = expression(vote.raw_input)
-    if (not parts or alias.source != "reviewer" or
+    if alias.source == "catalogue_history":
+        # Assisted review is bound to the exact listener wording and to the
+        # same show having already counted this verified recording.
+        if alias.value.strip().casefold() != vote.raw_input.strip().casefold():
+            return None
+        prior = RawVote.objects.filter(
+            station=vote.station, chart_show_id=vote.chart_show_id, ai_status="approved",
+        )
+        mappings = MatchKeyMapping.objects.filter(station=vote.station)
+        if not prior.filter(match_key__in=mappings.filter(cleaned_song=song).values("match_key")).exists():
+            return None
+        competing = mappings.exclude(cleaned_song=song).values("match_key")
+        if prior.filter(raw_input__iexact=vote.raw_input, match_key__in=competing).exists():
+            return None
+    if (not parts or alias.source not in ("reviewer", "catalogue_history") or
             alias.reviewed_identity != {"artist": song.artist, "title": song.title, "submission": parts} or
             variants(parts[1]) != variants(song.title)):
         return None
@@ -291,6 +305,8 @@ def apply_learned_vote(vote, expected_status):
             target = trusted_target(current, stations)
             if not target:
                 return hold_for_review(current, "ambiguous_or_stale_spelling")
+            if aliases_for(current, stations).filter(song=target, source="catalogue_history").exists():
+                method, reason = "catalogue_history", "reviewed_ballot_and_prior_show_count"
         if not allowed_in_edition(current, target):
             return hold_for_review(current, "edition_ineligible_or_archived")
         if already_counted(current, target):
