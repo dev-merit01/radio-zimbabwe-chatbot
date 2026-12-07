@@ -410,6 +410,7 @@ class RawVote(models.Model):
             ("awaiting", "Awaiting AI"),
             ("approved", "AI/reviewer approved"),
             ("review", "Needs human review"),
+            ("duplicate", "Repeat vote excluded"),
         ],
     )
     created_at = models.DateTimeField(auto_now_add=True)

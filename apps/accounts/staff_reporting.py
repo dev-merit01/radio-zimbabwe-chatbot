@@ -168,6 +168,7 @@ def feed_page(sources, counted, counted_only, number, stations):
         if counted_only
         else Case(
             When(pk__in=counted.values("pk"), then=Value("Counted")),
+            When(ai_status="duplicate", then=Value("Repeat vote excluded")),
             When(ai_status="review", then=Value("Needs review")),
             When(ai_status="awaiting", then=Value("Verifying")),
             default=Value("Outside chart count"),

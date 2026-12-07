@@ -249,7 +249,7 @@ def review(request, song_id):
     artist = data.get("artist")
     if data["action"] == "edit" and "featured_artists" in data:
         artist = combine_artist_credits(artist, data["featured_artists"])
-    review_song(
+    resolved = review_song(
         get_active_station(request),
         request.user,
         song_id,
@@ -258,7 +258,7 @@ def review(request, song_id):
         artist=artist,
         title=data.get("title"),
     )
-    return JsonResponse({"ok": True})
+    return JsonResponse({"ok": True, "votes_approved": resolved} if data["action"] in {"verified", "merge"} else {"ok": True})
 
 
 @require_POST

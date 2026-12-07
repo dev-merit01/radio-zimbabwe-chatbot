@@ -1114,9 +1114,9 @@
       if (!online) return;
       $("modal-submit").disabled = true;
       try {
-        await save(new FormData(e.target));
+        const result = await save(new FormData(e.target));
         $("modal").close();
-        toast("Saved successfully.");
+        toast(Number.isInteger(result?.votes_approved) ? "Votes approved: " + result.votes_approved : "Saved successfully.");
         await render();
       } catch (err) {
         $("modal-error").textContent = err.message;

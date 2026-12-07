@@ -38,7 +38,10 @@ class ReviewFixtures:
         return RawVote.objects.filter(station=station, user__user_ref=identity).latest("pk")
 
     def send_to_review(self, vote):
-        with patch("apps.voting.ai.match_vote_with_llm", return_value={"matched": False}):
+        # Reproduce historical rows that the old AI-first worker deferred.
+        with self.settings(ADAPTIVE_VOTE_LEARNING=False), patch(
+            "apps.voting.ai.match_vote_with_llm", return_value={"matched": False},
+        ):
             process_vote(vote)
         vote.refresh_from_db()
         self.assertEqual(vote.ai_status, "review")
@@ -164,6 +167,71 @@ class AdaptiveLearningTests(ReviewFixtures, TestCase):
         self.assertEqual(ambiguous.ai_status, "review")
         self.assertEqual(counts_for_show(self.show, accepted.vote_date, accepted.vote_date), {self.song.pk: 1})
 
+    def test_freeform_daka_live_and_replay_count_listeners(self):
+        song = CleanedSong.objects.create(station=self.show.station, artist="Jnr Spragga",
+                                         title="Daka", status="verified")
+        first = self.submit("listener", "4 Junior Spraga Daka", self.show)
+        repeated = self.submit("listener", "Daka_Junior Spraga", self.show)
+        self.send_to_review(first)
+        with patch("apps.voting.ai.match_vote_with_llm", side_effect=AssertionError):
+            self.assertTrue(apply_learned_vote(first, "review"))
+            process_vote(repeated)
+            for i, phrase in enumerate(("Artist Jnr Spragga Daka", "Daka by Junior Spraga",
+                                        "vote for Daka", "Daka")):
+                process_vote(self.submit(f"another-{i}", phrase, self.show))
+            process_vote(repeated)
+        repeated.refresh_from_db()
+        self.assertEqual(repeated.ai_status, "duplicate")
+        self.assertEqual(counts_for_show(self.show, first.vote_date, first.vote_date), {song.pk: 5})
+
+    def test_distinctive_typo_and_competing_titles(self):
+        song = CleanedSong.objects.create(station=self.show.station, artist="Sugar Sugar",
+                                         title="Mudododo", status="verified")
+        with patch("apps.voting.ai.match_vote_with_llm", side_effect=AssertionError):
+            vote = self.submit("title-typo", "vote for mudoddo", self.show)
+            process_vote(vote)
+            self.assertEqual(vote.matching_diagnostic.matched_song_id, song.pk)
+            other = CleanedSong.objects.create(station=self.show.station, artist="Another",
+                                               title="Mudododo", status="verified")
+            amb = self.submit("ambiguous", "Mudododo", self.show)
+            process_vote(amb)
+            amb.refresh_from_db()
+            self.assertEqual(amb.ai_status, "review")
+            self.show.eligibility_enforced = True
+            self.show.save()
+            ed = EligibleEdition.objects.create(station=self.show.station, chart_show=self.show,
+                chart_date=amb.vote_date, status="locked", voting_start=amb.vote_date, voting_end=amb.vote_date)
+            EditionCandidate.objects.create(edition=ed, song=other)
+            self.assertTrue(apply_learned_vote(amb, "review"))
+            self.assertEqual(amb.matching_diagnostic.matched_song_id, other.pk)
+
+    def test_numbered_artist_reading_competes_with_literal_numeric_title(self):
+        CleanedSong.objects.create(station=self.show.station, artist="Junior Spraga", title="Daka", status="verified")
+        CleanedSong.objects.create(station=self.show.station, artist="Rival", title="4 Junior Spraga Daka", status="verified")
+        with patch("apps.voting.ai.match_vote_with_llm", side_effect=AssertionError):
+            vote = self.submit("numbered", "4 Junior Spraga Daka", self.show)
+            process_vote(vote)
+        self.assertEqual(vote.matching_diagnostic.decision_reason, "ambiguous_catalogue_reading")
+
+    def test_queue_preview_and_repeat_apply(self):
+        from io import StringIO
+        from django.core.management import call_command
+
+        song = CleanedSong.objects.create(station="radio_zimbabwe", artist="Jnr Spragga",
+                                         title="Daka", status="verified")
+        first = self.submit("same", "4 Junior Spraga Daka")
+        second = self.submit("same", "Daka by Junior Spraga")
+        self.send_to_review(first)
+        self.send_to_review(second)
+        output = StringIO()
+        call_command("resolve_freeform_votes", stdout=output)
+        self.assertIn("'approved': 1, 'duplicate': 1", output.getvalue())
+        self.assertEqual(RawVote.objects.filter(ai_status="review").count(), 2)
+        for _ in range(2):
+            call_command("resolve_freeform_votes", apply=True, once=True, stdout=output)
+        self.assertEqual(CleanedSongTally.objects.get(cleaned_song=song).count, 1)
+        self.assertFalse(RawVote.objects.filter(ai_status="review").exists())
+
     def test_queue_rotates_past_unmatchable_votes(self):
         # More than one page of unrelated review records must not starve a later match.
         for i in range(12):
@@ -190,7 +258,7 @@ class AdaptiveLearningTests(ReviewFixtures, TestCase):
                 "matched": True, "matched_song_id": self.song.pk, "confidence": "high"}):
             process_vote(other)
         other.refresh_from_db()
-        self.assertEqual(other.ai_status, "review")
+        self.assertEqual(other.ai_status, "duplicate")
         self.assertEqual(counts_for_show(self.show, first.vote_date, first.vote_date), {self.song.pk: 1})
 
     def test_group_review_cannot_reapprove_a_cross_channel_duplicate(self):
@@ -201,7 +269,7 @@ class AdaptiveLearningTests(ReviewFixtures, TestCase):
         placeholder = self.send_to_review(other).cleaned_song
         review_song(self.show.station, self.actor, placeholder.pk, "merge", self.song.pk)
         other.refresh_from_db()
-        self.assertEqual(other.ai_status, "review")
+        self.assertEqual(other.ai_status, "duplicate")
         self.assertEqual(counts_for_show(self.show, first.vote_date, first.vote_date), {self.song.pk: 1})
 
     def test_archived_ineligible_or_conflicting_votes_stay_in_review(self):
