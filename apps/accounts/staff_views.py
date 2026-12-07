@@ -350,7 +350,10 @@ def section_records(request, scope, tab):
         result["merge_source"] = source
         search = request.GET.get("merge_q", "").strip()[:100]
         if search:
-            result["merge_targets"] = CleanedSong.objects.filter(
+            from apps.voting.models import StationRecordingRedirect
+            result["merge_targets"] = CleanedSong.objects.exclude(
+                pk__in=StationRecordingRedirect.objects.filter(station=station).values("source_id")
+            ).filter(
                 station=station, status="verified", canonical_name__icontains=search,
             ).exclude(pk=source.pk).order_by("artist", "title", "pk")[:20]
     return result

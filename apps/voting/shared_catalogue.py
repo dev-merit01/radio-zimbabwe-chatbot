@@ -3,7 +3,7 @@ from django.db.models import Min, Q
 from django.db.models.functions import Coalesce, Lower, Trim
 
 from apps.licensing.models import BroadcastCompany, CompanyStation
-from .models import CleanedSong
+from .models import CleanedSong, StationRecordingRedirect
 
 
 def catalogue_stations(station):
@@ -16,7 +16,7 @@ def available_songs(station):
     """Include local review records, while sharing only verified music metadata."""
     return CleanedSong.objects.filter(
         Q(station=station) | Q(station__in=catalogue_stations(station), status="verified")
-    )
+    ).exclude(pk__in=StationRecordingRedirect.objects.filter(station=station).values("source_id"))
 
 
 def verified_songs(station):
@@ -26,6 +26,8 @@ def verified_songs(station):
 
 def directory_for(stations, preferred=None):
     songs = CleanedSong.objects.filter(status="verified", station__in=stations)
+    if preferred:
+        songs = songs.exclude(pk__in=StationRecordingRedirect.objects.filter(station=preferred).values("source_id"))
     identity = Min("pk")
     if preferred:
         identity = Coalesce(Min("pk", filter=Q(station=preferred)), identity)
