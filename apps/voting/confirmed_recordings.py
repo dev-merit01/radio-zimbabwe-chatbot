@@ -7,6 +7,14 @@ from functools import lru_cache
 STATION = "radio_zimbabwe"
 ISIBINDI = ("Godolude", "Isibindi Seliquor")
 YADEUKA = ("King Alpha Kadiki", "Yadeuka Yadeuka")
+NATIONAL_FM = "national_fm"
+NATIONAL_YADEUKA = ("King Alpha", "Yadeuka Yadeuka")
+# Match the title by itself or with a confirmed artist credit in either order.
+# Requiring the complete expression keeps other King Alpha songs and versions distinct.
+_SEP = r"(?:\W|_)*"
+_CREDIT = rf"king{_SEP}al(?:ph|f)a(?:{_SEP}(?:aka{_SEP})?kadiki)?"
+_TITLE = rf"yadeuka{_SEP}yadeuka"
+NATIONAL_YADEUKA_PATTERN = rf"^{_SEP}(?:{_CREDIT}{_SEP}{_TITLE}|{_TITLE}(?:{_SEP}{_CREDIT})?){_SEP}$"
 MUDODODO = ("Taruvinga Manjokota", "Mudododo")
 NDAKAINAMATIRA = ("Gracewave.Zw", "Ndakainamatira Nyaya Iyoyi")
 DAKA = ("JNR SPRAGGA", "DAKA")
@@ -33,6 +41,8 @@ def network_name(text):
 @lru_cache(maxsize=4096)
 def confirmed_name(text, station=STATION):
     network = network_name(text)
+    if station == NATIONAL_FM and re.fullmatch(NATIONAL_YADEUKA_PATTERN, text, re.IGNORECASE):
+        return NATIONAL_YADEUKA
     if network or station != STATION:
         return network
     if MUDODODO[1].casefold() in text.casefold():

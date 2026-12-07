@@ -198,3 +198,39 @@ class RecordingReconciliationTests(TestCase):
         self.assertIn(f"Hybrid review station={slug}", output.getvalue())
         vote.refresh_from_db()
         self.assertEqual(vote.ai_status, "approved")
+
+    @override_settings(HYBRID_VOTE_MATCHING=True)
+    def test_national_fm_merges_both_kadiki_credits_into_charted_king_alpha(self):
+        from unittest.mock import patch
+        from apps.charts.show_rankings import ranked_songs
+
+        station, title = "national_fm", "Yadeuka Yadeuka"
+        alpha = self.song("King Alpha", title, "power_fm")
+        alfa = self.song("King Alfa Kadiki", title, station)
+        kadiki = self.song("King Alpha Kadiki", title, station)
+        shared_kadiki = self.song("King Alpha Kadiki", title)
+        remix = self.song("King Alpha", title + " Remix", station)
+        cover = self.song("Another Artist", title, station)
+        show = ChartShow.objects.create(station=station, name="National Top 50")
+        ballot = lambda user, raw: VotingService("telegram", user, station).handle_incoming_text(raw, chart_show=show)
+        for i, recording in enumerate((alpha, alfa, kadiki, shared_kadiki)):
+            ballot(str(i), recording.canonical_name)
+            key = f"original-{recording.pk}"
+            RawVote.objects.filter(pk=RawVote.objects.latest("pk").pk).update(match_key=key, ai_status="approved")
+            MatchKeyMapping.objects.create(station=station, match_key=key, cleaned_song=recording)
+        other_mapping = MatchKeyMapping.objects.create(station=STATION, match_key="existing", cleaned_song=shared_kadiki)
+        summary = reconcile_recordings(station)[0][title]
+        self.assertEqual(summary["target_id"], alpha.pk)
+        self.assertEqual(summary["visible_recordings"], 1)
+        self.assertEqual(summary["redirects"], 3)
+        self.assertEqual(summary["unmapped"], 0)
+        today = timezone.localdate()
+        self.assertEqual(ranked_songs(show, today, today), [(alpha, 4)])
+        self.assertEqual(verified_songs(station).filter(pk__in=[remix.pk, cover.pk]).count(), 2)
+        other_mapping.refresh_from_db()
+        self.assertEqual(other_mapping.cleaned_song_id, shared_kadiki.pk)
+        with patch("apps.voting.vote_extraction.extract_vote", side_effect=AssertionError):
+            ballot("new", "King Alpha Kadiki - Yadeuka Yadeuka")
+            process_vote(RawVote.objects.latest("pk"))
+        self.assertEqual(ranked_songs(show, today, today), [(alpha, 5)])
+        self.assertEqual(reconcile_recordings(station)[0][title]["redirects"], 0)

@@ -293,15 +293,18 @@ def apply_learned_vote(vote, expected_status):
         if current.ai_status != expected_status:
             return current.ai_status == "approved"
         stations = catalogue_stations(current.station)
-        from .confirmed_recordings import NETWORK_RECORDINGS, confirmed_name
+        from .confirmed_recordings import NATIONAL_YADEUKA, NETWORK_RECORDINGS, confirmed_name
         identity = confirmed_name(current.raw_input, current.station)
         method, reason = "human_confirmed", "reviewed_spelling"
         if identity:
             from .shared_catalogue import verified_songs
-            scope = (verified_songs(current.station) if identity in NETWORK_RECORDINGS
+            scope = (verified_songs(current.station) if identity in NETWORK_RECORDINGS or identity == NATIONAL_YADEUKA
                      else CleanedSong.objects.filter(station=current.station))
-            target = scope.filter(status="verified", artist=identity[0], title=identity[1],
-                                  canonical_name=f"{identity[0]} - {identity[1]}").first()
+            if identity == NATIONAL_YADEUKA:
+                target = scope.filter(artist__iexact=identity[0], title__iexact=identity[1]).first()
+            else:
+                target = scope.filter(status="verified", artist=identity[0], title=identity[1],
+                                      canonical_name=f"{identity[0]} - {identity[1]}").first()
             if not target:
                 return hold_for_review(current, "confirmed_recording_pending")
             method, reason = "station_confirmed", "confirmed_recording_name"
