@@ -630,6 +630,7 @@ class CleanedSong(models.Model):
     # Status
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="pending")
 
+    hybrid_review_revision = models.CharField(max_length=64, blank=True, default="", db_default="")
     auto_review_after = models.DateTimeField(null=True, blank=True)
     auto_review_reason = models.CharField(max_length=64, blank=True, default="", db_default="")
 
@@ -1357,3 +1358,48 @@ class StationRecordingRedirect(models.Model):
             models.UniqueConstraint(fields=["station", "source"], name="station_recording_source_unique"),
             models.CheckConstraint(condition=~models.Q(source=models.F("target")), name="station_recording_not_self"),
         ]
+
+
+class LearnedAlias(models.Model):
+    """One editorial decision per exact station expression, punctuation included."""
+    station = models.CharField(max_length=32)
+    raw_key = models.CharField(max_length=512)
+    recording = models.ForeignKey(CleanedSong, on_delete=models.CASCADE)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["station", "raw_key"], name="learned_station_expression")]
+
+
+class VoteExtraction(models.Model):
+    station = models.CharField(max_length=32)
+    raw_key = models.CharField(max_length=512)
+    version = models.CharField(max_length=100)
+    artist_name = models.CharField(max_length=240, null=True)
+    song_title = models.CharField(max_length=240, null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["station", "raw_key", "version"], name="vote_extraction_once")]
+
+
+class SongProposal(models.Model):
+    station = models.CharField(max_length=32, db_index=True)
+    artist = models.CharField(max_length=240)
+    title = models.CharField(max_length=240)
+    # Hash of the evidence already adjudicated (including a deliberate abstention).
+    adjudicated = models.CharField(max_length=64, blank=True)
+    retry_after = models.DateTimeField(null=True)
+    recording = models.ForeignKey(CleanedSong, null=True, on_delete=models.SET_NULL)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["station", "artist", "title"], name="proposal_anchor_once")]
+
+
+class PendingNewSong(models.Model):
+    """The original receipt remains the sole source of listener, scope and count."""
+    vote = models.OneToOneField(RawVote, on_delete=models.CASCADE, related_name="hybrid_review")
+    proposal = models.ForeignKey(SongProposal, null=True, on_delete=models.SET_NULL, related_name="evidence")
+    reason = models.CharField(max_length=48)
+    artist_name = models.CharField(max_length=240, null=True)
+    song_title = models.CharField(max_length=240, null=True)
+    catalogue_revision = models.CharField(max_length=64)
+    retry_after = models.DateTimeField(null=True)

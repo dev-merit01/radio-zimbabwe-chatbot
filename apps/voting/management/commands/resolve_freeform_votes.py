@@ -8,6 +8,7 @@ from django.db.models import Count
 
 from apps.voting.adaptive_learning import apply_learned_vote
 from apps.voting.freeform_matching import freeform_target
+from apps.voting.hybrid_matching import enabled
 from apps.voting.models import CleanedSong, RawVote, ReviewAudit, SongAlias
 from apps.voting.shared_catalogue import catalogue_stations
 
@@ -66,6 +67,8 @@ class Command(BaseCommand):
             queues = queues.filter(station=options["station"])
         stations = list(queues.order_by().values_list("station", flat=True).distinct())
         for station in sorted(stations):
+            if enabled(station):
+                continue
             audits = ReviewAudit.objects.filter(station=station, action="freeform_replay_v1")
             if options["once"] and options["apply"] and audits.exists():
                 continue

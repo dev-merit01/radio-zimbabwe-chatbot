@@ -8,7 +8,7 @@ from django.db.models.functions import Coalesce
 from .adaptive_learning import approve_reviewed_group
 from .confirmed_recordings import CONFIRMED, STATION, compact, confirmed_name
 from .models import (
-    CleanedSong, EditionCandidate, MatchKeyMapping, RawSongTally, RawVote, ReviewAudit, StationRecordingRedirect,
+    CleanedSong, EditionCandidate, LearnedAlias, MatchKeyMapping, RawSongTally, RawVote, ReviewAudit, StationRecordingRedirect,
 )
 from .pipeline import lock_station, rebuild_tallies
 from .shared_catalogue import catalogue_stations, lock_catalogue
@@ -118,6 +118,7 @@ def reconcile_group(name, members, candidates):
         aliases.update_or_create(station=STATION, source_id=source_id, defaults={"target": target})
     aliases.filter(target_id__in=sources).update(target=target)
     mappings = MatchKeyMapping.objects.filter(station=STATION, cleaned_song_id__in=sources)
+    LearnedAlias.objects.filter(station=STATION, recording_id__in=sources).update(recording=target)
     moved = mappings.update(cleaned_song=target)
     # Transfer shortlist membership only within the same Radio Zimbabwe edition.
     # The FK on a published chart entry and its recorded name/count are untouched.
