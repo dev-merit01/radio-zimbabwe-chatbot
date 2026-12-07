@@ -2,11 +2,11 @@
 from collections import Counter, defaultdict
 
 from django.db import transaction
-from django.db.models import Count, Exists, OuterRef, Q, Subquery, Sum
+from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
 
-from .adaptive_learning import approve_reviewed_group
-from .confirmed_recordings import CONFIRMED, STATION, compact, confirmed_name
+from .adaptive_learning import approve_reviewed_group, can_assign_key
+from .confirmed_recordings import CONFIRMED, MUDODODO, STATION, catalogue_confirmed_name, compact, confirmed_name
 from .models import (
     CleanedSong, EditionCandidate, LearnedAlias, MatchKeyMapping, RawSongTally, RawVote, ReviewAudit, StationRecordingRedirect,
 )
@@ -17,8 +17,8 @@ from .station_vote_policy import voting_rules_for_station
 
 def identity(song):
     if song.artist.casefold() in ("unknown artist", ""):
-        return confirmed_name(song.title)
-    named = confirmed_name(f"{song.artist} {song.title}")
+        return catalogue_confirmed_name(song.title)
+    named = catalogue_confirmed_name(f"{song.artist} {song.title}")
     return named or (compact(song.artist), compact(song.title))
 
 
@@ -109,7 +109,10 @@ def reconcile_group(name, members, candidates):
         verified = [s for s in songs if s.status == "verified"]
         if len(songs) < 2 or not verified:
             return {}
-        target = min(verified, key=lambda s: (s.station != STATION, s.pk))
+        if name == tuple(map(compact, MUDODODO)):
+            target = canonical(local, MUDODODO)
+        else:
+            target = min(verified, key=lambda s: (s.station != STATION, s.pk))
     sources = {s.pk for s in songs if s.pk != target.pk}
     aliases = StationRecordingRedirect.objects.filter(station=STATION)
     aliases.filter(source=target).delete()
@@ -163,7 +166,65 @@ def reconcile_group(name, members, candidates):
     return result
 
 
+@transaction.atomic
+def reconcile_mudododo():
+    """Assign the selected review receipts. A historical key can also own unrelated ballots."""
+    lock_review()
+    target = canonical(CleanedSong.objects.filter(station=STATION), MUDODODO)
+    StationRecordingRedirect.objects.filter(station=STATION, source=target).delete()
+    queue = RawVote.objects.filter(station=STATION, ai_status="review", raw_input__icontains=MUDODODO[1])
+    before = queue.count()
+    changed = set()
+    changed_keys = set()
+    for old_key in list(queue.order_by().values_list("match_key", flat=True).distinct()):
+        group = queue.filter(match_key=old_key)
+        mapping = MatchKeyMapping.objects.filter(station=STATION, match_key=old_key).select_related("cleaned_song").first()
+        if mapping and mapping.cleaned_song_id == target.pk:
+            continue
+        changed_keys.add(old_key)
+        if mapping:
+            changed.add(mapping.cleaned_song_id)
+        history = RawVote.objects.filter(station=STATION, match_key=old_key)
+        if not history.exclude(raw_input__icontains=MUDODODO[1]).exists() and can_assign_key(
+            RawVote(station=STATION, match_key=old_key), mapping
+        ):
+            MatchKeyMapping.objects.update_or_create(station=STATION, match_key=old_key,
+                defaults={"cleaned_song": target, "sample_display_name": target.canonical_name, "is_auto_mapped": True})
+            continue
+        # Move only the receipts in review off a mixed/protected key. This internal
+        # key has no "::" separator and cannot be produced by listener input.
+        key = f"station-confirmed/{target.pk}"
+        MatchKeyMapping.objects.get_or_create(station=STATION, match_key=key, cleaned_song=target,
+                                              defaults={"sample_display_name": target.canonical_name})
+        days = group.filter(Q(chart_show__isnull=True) | Q(chart_show__kind="legacy")).order_by().values(
+            "vote_date").annotate(n=Count("pk"))
+        for day in days:
+            prior = RawSongTally.objects.filter(station=STATION, match_key=old_key, date=day["vote_date"]).first()
+            if prior and prior.count:
+                n = min(prior.count, day["n"])
+                RawSongTally.objects.filter(pk=prior.pk).update(count=F("count") - n)
+                tally, _ = RawSongTally.objects.get_or_create(station=STATION, match_key=key, date=day["vote_date"],
+                                                             defaults={"display_name": target.canonical_name})
+                RawSongTally.objects.filter(pk=tally.pk).update(count=F("count") + n)
+        group.update(match_key=key)
+        changed_keys.add(key)
+    for match_key in changed_keys:
+        total = RawSongTally.objects.filter(station=STATION, match_key=match_key).aggregate(n=Sum("count"))["n"]
+        MatchKeyMapping.objects.filter(station=STATION, match_key=match_key).update(vote_count=total or 0)
+    approved = approve_reviewed_group(queue, STATION, target) if before else 0
+    remaining = queue.count()
+    result = {"target_id": target.pk, "examined": before, "approved": approved,
+              "duplicates": before - approved - remaining, "remaining_review": remaining}
+    if changed_keys or before != remaining:
+        rebuild_tallies(STATION, song_ids=changed | {target.pk})
+        CleanedSong.objects.filter(station=STATION, pk__in=changed, status__in=("pending", "unidentified"),
+                                   match_keys__isnull=True, candidate_editions__isnull=True).update(status="rejected")
+        ReviewAudit.objects.create(station=STATION, action="canonical_recording", details=result)
+    return result
+
+
 def reconcile_recordings():
+    results = {MUDODODO[1]: reconcile_mudododo()}
     peers = catalogue_stations(STATION)
     groups = defaultdict(list)
     rows = CleanedSong.objects.filter(Q(station__in=peers, status="verified") | Q(station=STATION, status="pending"))
@@ -177,7 +238,6 @@ def reconcile_recordings():
                      .values_list("cleaned_song_id", flat=True).distinct())
     referenced.update(EditionCandidate.objects.filter(edition__station=STATION).order_by()
                       .values_list("song_id", flat=True).distinct())
-    results = {}
     totals = Counter()
     for name in (*CONFIRMED, *(k for k in groups if k not in CONFIRMED)):
         songs = groups[name]

@@ -81,3 +81,49 @@ class RecordingReconciliationTests(TestCase):
         reconcile_recordings()
         ids = set(verified_songs(STATION).filter(title__startswith="Some").values_list("pk", flat=True))
         self.assertEqual(ids, {first.pk, remix.pk, namesake.pk})
+
+    @override_settings(HYBRID_VOTE_MATCHING=True)
+    def test_mudododo_uses_ballot_text_even_with_conflicting_artist_and_alias(self):
+        from unittest.mock import patch
+        from apps.voting.models import LearnedAlias
+        from apps.voting.confirmed_recordings import MUDODODO
+
+        other = self.song("Different Artist", "Other Recording")
+        show = ChartShow.objects.create(station=STATION, name="Requests")
+        text = "My request is MUDODODO!"
+        LearnedAlias.objects.create(station=STATION, raw_key=text.casefold(), recording=other)
+        for listener, wording in (("one", text), ("two", "Wrong singer - Mudododo"), ("outside", "Another tune")):
+            VotingService("telegram", listener, STATION).handle_incoming_text(wording, chart_show=show)
+        ballots = RawVote.objects.order_by("pk")
+        ballots.update(match_key="old-shared-key", ai_status="review")
+        MatchKeyMapping.objects.create(station=STATION, match_key="old-shared-key", cleaned_song=other)
+        foreign = self.song("Someone Else", "Mudododo", "national_fm")
+        summary = reconcile_recordings()[0]["Mudododo"]
+        target = CleanedSong.objects.get(pk=summary["target_id"])
+        self.assertEqual((target.artist, target.title), MUDODODO)
+        self.assertEqual((summary["approved"], summary["remaining_review"]), (2, 0))
+        self.assertEqual(counts_for_show(show, timezone.localdate(), timezone.localdate()), {target.pk: 2})
+        outside = ballots.get(user__user_ref="outside")
+        self.assertEqual((outside.match_key, outside.ai_status), ("old-shared-key", "review"))
+        self.assertTrue(verified_songs("national_fm").filter(pk=foreign.pk).exists())
+        self.assertEqual(reconcile_recordings()[0]["Mudododo"]["examined"], 0)
+        with patch("apps.voting.vote_extraction.extract_vote", side_effect=AssertionError):
+            VotingService("telegram", "later", STATION).handle_incoming_text(text, chart_show=show)
+            process_vote(RawVote.objects.latest("pk"))
+        self.assertEqual(counts_for_show(show, timezone.localdate(), timezone.localdate()), {target.pk: 3})
+
+    def test_mudododo_preserves_imported_totals_and_counts_repeated_listener_once(self):
+        from apps.voting.models import RawSongTally, CleanedSongTally
+
+        other = self.song("Different singer", "Another")
+        for listener in ("one", "two"):
+            VotingService("telegram", listener, STATION).handle_incoming_text("Mudododo!")
+        ballots = RawVote.objects.order_by("pk")
+        previous_key = ballots.first().match_key
+        ballots.update(ai_status="review", user_id=ballots.first().user_id)
+        RawSongTally.objects.filter(match_key=previous_key).update(count=12)
+        MatchKeyMapping.objects.create(station=STATION, match_key=previous_key, cleaned_song=other)
+        result = reconcile_recordings()[0]["Mudododo"]
+        self.assertEqual((result["approved"], result["duplicates"]), (1, 1))
+        self.assertEqual(CleanedSongTally.objects.get(cleaned_song=other).count, 10)
+        self.assertEqual(CleanedSongTally.objects.get(cleaned_song_id=result["target_id"]).count, 1)
