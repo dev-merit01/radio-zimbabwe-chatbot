@@ -1344,3 +1344,16 @@ class WorkerHeartbeat(models.Model):
     queue = models.CharField(max_length=16, default="all")
     name = models.CharField(max_length=100, unique=True)
     last_seen = models.DateTimeField(auto_now=True)
+
+
+class StationRecordingRedirect(models.Model):
+    """Keep a duplicate's original ID while a station uses the canonical recording."""
+    station = models.CharField(max_length=32)
+    source = models.ForeignKey(CleanedSong, on_delete=models.CASCADE, related_name="redirects_from")
+    target = models.ForeignKey(CleanedSong, on_delete=models.PROTECT, related_name="redirects_to")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["station", "source"], name="station_recording_source_unique"),
+            models.CheckConstraint(condition=~models.Q(source=models.F("target")), name="station_recording_not_self"),
+        ]

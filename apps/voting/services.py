@@ -353,6 +353,10 @@ class VotingService:
         artist = correct_artist_typo(artist)
         if not artist.strip() or not title.strip():
             return "Please include both an artist and a song title."
+        from .confirmed_recordings import STATION, confirmed_name
+        confirmed = confirmed_name(text) if self.station == STATION else None
+        if confirmed:
+            artist, title = map(normalize_text, confirmed)
         match_key = create_match_key(artist, title)
         display_name = make_display_name(artist, title)
         today = vote_date or timezone.localdate()

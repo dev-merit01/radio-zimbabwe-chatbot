@@ -4,7 +4,7 @@ import re
 from django.db.models import F, Q
 
 from .catalogue_matching import normalise, strip_vote_prefix, variants
-from .models import CleanedSong, EditionCandidate, EligibleEdition, MatchKeyMapping, SongAlias
+from .models import CleanedSong, EditionCandidate, EligibleEdition, MatchKeyMapping, SongAlias, StationRecordingRedirect
 from .services import parse_vote_input
 
 
@@ -82,6 +82,7 @@ def freeform_target(vote, stations):
     if not titles and not pairs:
         return None, ""
     songs = CleanedSong.objects.filter(status="verified", station__in=stations)
+    songs = songs.exclude(pk__in=StationRecordingRedirect.objects.filter(station=vote.station).values("source_id"))
     qualified_ids = None
     if vote.chart_show_id and vote.chart_show.eligibility_enforced:
         editions = list(EligibleEdition.objects.filter(

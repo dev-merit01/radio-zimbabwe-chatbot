@@ -1,0 +1,197 @@
+"""Consolidate recording IDs inside one station without rewriting archive snapshots."""
+from collections import Counter, defaultdict
+
+from django.db import transaction
+from django.db.models import Count, Exists, OuterRef, Q, Subquery, Sum
+from django.db.models.functions import Coalesce
+
+from .adaptive_learning import approve_reviewed_group
+from .confirmed_recordings import CONFIRMED, STATION, compact, confirmed_name
+from .models import (
+    CleanedSong, EditionCandidate, MatchKeyMapping, RawSongTally, RawVote, ReviewAudit, StationRecordingRedirect,
+)
+from .pipeline import lock_station, rebuild_tallies
+from .shared_catalogue import catalogue_stations, lock_catalogue
+from .station_vote_policy import voting_rules_for_station
+
+
+def identity(song):
+    if song.artist.casefold() in ("unknown artist", ""):
+        return confirmed_name(song.title)
+    named = confirmed_name(f"{song.artist} {song.title}")
+    return named or (compact(song.artist), compact(song.title))
+
+
+def lock_review():
+    lock_catalogue(STATION)
+    lock_station(STATION)
+
+
+def canonical(station_songs, name):
+    artist, title = name
+    label = f"{artist} - {title}"
+    target = station_songs.filter(canonical_name__iexact=label).order_by("pk").first()
+    if not target:
+        target = station_songs.filter(artist__iexact=artist, title__iexact=title).order_by("pk").first()
+    if not target:
+        return CleanedSong.objects.create(station=STATION, artist=artist, title=title, canonical_name=label,
+                                          status="verified")
+    if (target.artist, target.title, target.canonical_name, target.status) != (artist, title, label, "verified"):
+        target.artist, target.title, target.canonical_name, target.status = artist, title, label, "verified"
+        target.save()
+    return target
+
+
+def repeat_approvals(target):
+    policy = voting_rules_for_station(STATION)
+    if policy["allow_repeat_song"]:
+        return 0
+    keys = MatchKeyMapping.objects.filter(station=STATION, cleaned_song=target).values("match_key")
+    votes = RawVote.objects.filter(station=STATION, match_key__in=keys)
+    same_listener = Q(user_id=OuterRef("user_id")) | (~Q(voter_fingerprint="") &
+                                                      Q(voter_fingerprint=OuterRef("voter_fingerprint")))
+    prior = votes.filter(same_listener, vote_date=OuterRef("vote_date")).filter(
+        Q(ai_status="legacy") | Q(ai_status="approved", pk__lt=OuterRef("pk")))
+    if policy["repeat_scope"] == "show":
+        # Correlated NULL show IDs refer to the same historical station chart.
+        with_show = votes.filter(ai_status="approved", chart_show__isnull=False)
+        duplicates = with_show.filter(Exists(prior.filter(chart_show_id=OuterRef("chart_show_id")))).update(ai_status="duplicate")
+        return duplicates + votes.filter(ai_status="approved", chart_show__isnull=True).filter(
+            Exists(prior.filter(chart_show__isnull=True))).update(ai_status="duplicate")
+    return votes.filter(ai_status="approved").filter(Exists(prior)).update(ai_status="duplicate")
+
+
+def map_confirmed_receipts(target, name, candidates):
+    """Cover historical submissions without a placeholder, including misassigned keys."""
+    keys = {match_key for match_key, raw in candidates if confirmed_name(raw) == name}
+    if not keys:
+        return 0
+    existing = MatchKeyMapping.objects.filter(station=STATION, match_key__in=keys)
+    keys.difference_update(existing.filter(cleaned_song=target).values_list("match_key", flat=True))
+    if not keys:
+        return 0
+    # Match keys own historical totals. A mixed key cannot be redirected wholesale.
+    history = RawVote.objects.filter(station=STATION, match_key__in=keys)
+    for match_key, raw in history.order_by().values_list("match_key", "raw_input").distinct():
+        if confirmed_name(raw) != name:
+            keys.discard(match_key)
+    if not keys:
+        return 0
+    # Imported historical totals can have no surviving listener receipts. Never
+    # move those totals away from a different recording on text evidence alone.
+    receipts = history.filter(match_key=OuterRef("match_key"), vote_date=OuterRef("date")).filter(
+        Q(chart_show__isnull=True) | Q(chart_show__kind="legacy"),
+    ).order_by().values("match_key").annotate(n=Count("pk")).values("n")
+    tallies = RawSongTally.objects.filter(station=STATION, match_key__in=keys)
+    keys.difference_update(tallies.exclude(count=Coalesce(Subquery(receipts), 0)).values_list("match_key", flat=True))
+    retargeted = existing.filter(match_key__in=keys).update(cleaned_song=target, is_auto_mapped=True)
+    missing = keys - set(existing.values_list("match_key", flat=True))
+    counts = dict(tallies.filter(match_key__in=missing).order_by().values("match_key").annotate(
+        n=Sum("count")).values_list("match_key", "n"))
+    MatchKeyMapping.objects.bulk_create([
+        MatchKeyMapping(station=STATION, cleaned_song=target, match_key=k, vote_count=counts.get(k, 0),
+                        sample_display_name=target.canonical_name, is_auto_mapped=True) for k in missing
+    ])
+    return retargeted + len(missing)
+
+
+@transaction.atomic
+def reconcile_group(name, members, candidates):
+    lock_review()
+    peers = catalogue_stations(STATION)
+    local = CleanedSong.objects.filter(station=STATION)
+    songs = [s for s in CleanedSong.objects.filter(pk__in=members, station__in=peers).order_by("pk")
+             if identity(s) == name and (s.status == "verified" or (s.status == "pending" and s.station == STATION))]
+    named = name in CONFIRMED
+    if named:
+        target = canonical(local, name)
+    else:
+        verified = [s for s in songs if s.status == "verified"]
+        if len(songs) < 2 or not verified:
+            return {}
+        target = min(verified, key=lambda s: (s.station != STATION, s.pk))
+    sources = {s.pk for s in songs if s.pk != target.pk}
+    aliases = StationRecordingRedirect.objects.filter(station=STATION)
+    aliases.filter(source=target).delete()
+    linked = set(aliases.filter(source_id__in=sources, target=target).values_list("source_id", flat=True))
+    for source_id in sorted(sources - linked):
+        aliases.update_or_create(station=STATION, source_id=source_id, defaults={"target": target})
+    aliases.filter(target_id__in=sources).update(target=target)
+    mappings = MatchKeyMapping.objects.filter(station=STATION, cleaned_song_id__in=sources)
+    moved = mappings.update(cleaned_song=target)
+    # Transfer shortlist membership only within the same Radio Zimbabwe edition.
+    # The FK on a published chart entry and its recorded name/count are untouched.
+    entries = EditionCandidate.objects.filter(edition__station=STATION, song_id__in=sources)
+    editions = list(entries.order_by().values_list("edition_id", flat=True).distinct())
+    EditionCandidate.objects.bulk_create([EditionCandidate(edition_id=e, song=target) for e in editions],
+                                        ignore_conflicts=True)
+    entries.delete()
+    local.filter(pk__in=sources, status="pending").update(status="rejected")
+    if named:
+        # Include old targets in reconciliation when a confirmed phrase corrects a wrong mapping.
+        review_keys = {k for k, raw in candidates if confirmed_name(raw) == name}
+        old_targets = set(MatchKeyMapping.objects.filter(station=STATION, match_key__in=review_keys)
+                          .exclude(cleaned_song=target).values_list("cleaned_song_id", flat=True))
+        moved += map_confirmed_receipts(target, name, candidates)
+    else:
+        old_targets = set()
+    keys = MatchKeyMapping.objects.filter(station=STATION, cleaned_song=target).values("match_key")
+    votes = RawVote.objects.filter(station=STATION, match_key__in=keys, ai_status="review")
+    if not named:
+        # Only approve a generic recording when the entire listener expression
+        # supplies its artist and title; ambiguous title-only ballots use normal review.
+        allowed = [raw for raw in votes.order_by().values_list("raw_input", flat=True).distinct()
+                   if compact(raw.replace(" - ", " ")) in {name[0]+name[1], name[1]+name[0]}]
+        votes = votes.filter(raw_input__in=allowed)
+    remaining_before = votes.count()
+    duplicates = repeat_approvals(target) if moved or sources - linked else 0
+    approved = approve_reviewed_group(votes, STATION, target) if remaining_before else 0
+    remaining = votes.count() if remaining_before else 0
+    duplicates += remaining_before - approved - remaining
+    result = {"target_id": target.pk, "redirects": len(sources-linked), "mappings": moved,
+              "approved": approved, "duplicates": duplicates, "remaining_review": remaining,
+              "editions": len(editions)}
+    if named:
+        spellings = {raw for _, raw in candidates if confirmed_name(raw) == name}
+        result["unmapped_review"] = RawVote.objects.filter(
+            station=STATION, ai_status="review", raw_input__in=spellings,
+        ).exclude(match_key__in=keys).count()
+    if any((sources - linked, moved, approved, duplicates, editions)):
+        rebuild_tallies(STATION, song_ids={target.pk, *sources, *old_targets})
+        ReviewAudit.objects.create(station=STATION, action="canonical_recording", details=result)
+    return result
+
+
+def reconcile_recordings():
+    peers = catalogue_stations(STATION)
+    groups = defaultdict(list)
+    rows = CleanedSong.objects.filter(Q(station__in=peers, status="verified") | Q(station=STATION, status="pending"))
+    for song in rows.only("pk", "artist", "title", "station", "status"):
+        group = identity(song)
+        if group:
+            groups[group].append(song)
+    candidates = list(RawVote.objects.filter(station=STATION, ai_status="review").order_by()
+                      .values_list("match_key", "raw_input").distinct())
+    referenced = set(MatchKeyMapping.objects.filter(station=STATION).order_by()
+                     .values_list("cleaned_song_id", flat=True).distinct())
+    referenced.update(EditionCandidate.objects.filter(edition__station=STATION).order_by()
+                      .values_list("song_id", flat=True).distinct())
+    results = {}
+    totals = Counter()
+    for name in (*CONFIRMED, *(k for k in groups if k not in CONFIRMED)):
+        songs = groups[name]
+        if name not in CONFIRMED:
+            if len(songs) < 2 or not any(s.status == "verified" for s in songs):
+                continue
+            # Identical shared station copies already have a local representative.
+            if (len({(s.artist.casefold(), s.title.casefold()) for s in songs}) == 1 and
+                    len({s.station for s in songs}) == len(songs) and all(s.status == "verified" for s in songs)):
+                preferred = min(songs, key=lambda s: (s.station != STATION, s.pk))
+                if not any(s.pk in referenced and s.pk != preferred.pk for s in songs):
+                    continue
+        result = reconcile_group(name, [s.pk for s in songs], candidates)
+        if name in CONFIRMED:
+            results[name[1]] = result
+        else:
+            totals.update({k:v for k,v in result.items() if k != "target_id"})
+    return results, dict(totals)

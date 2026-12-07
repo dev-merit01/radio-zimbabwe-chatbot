@@ -196,7 +196,10 @@ def songs(request):
     if status == "unidentified":  # Older desktop clients used this filter.
         status = "pending"
     shared = verified_songs(station)
-    qs = CleanedSong.objects.filter(Q(pk__in=shared.values("pk")) | Q(station=station) & ~Q(status="verified"))
+    from apps.voting.models import StationRecordingRedirect
+    qs = CleanedSong.objects.filter(Q(pk__in=shared.values("pk")) | Q(station=station) & ~Q(status="verified")).exclude(
+        pk__in=StationRecordingRedirect.objects.filter(station=station).values("source_id"),
+    )
     if not request.user.is_superuser:
         # Presenters may choose from a shared verified catalogue, not review
         # other programmes' unverified songs.

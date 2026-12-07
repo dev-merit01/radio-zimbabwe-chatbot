@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from .adaptive_learning import can_assign_key
 from .catalogue_matching import normalise
-from .models import CleanedSong, MatchKeyMapping, RawVote, ReviewAudit, SongAlias
+from .models import CleanedSong, MatchKeyMapping, RawVote, ReviewAudit, SongAlias, StationRecordingRedirect
 from .pipeline import lock_station, review_song
 from .recording_directory import RecordingDirectory, key
 from .shared_catalogue import catalogue_stations, lock_catalogue
@@ -51,7 +51,8 @@ def decide(song_id):
     artist, title = directory.names[identity]
     peers = catalogue_stations(STATION)
     copies = CleanedSong.objects.filter(station__in=peers, status="verified",
-                                       artist__iexact=artist, title__iexact=title)
+                                       artist__iexact=artist, title__iexact=title).exclude(
+        pk__in=StationRecordingRedirect.objects.filter(station=STATION).values("source_id"))
     local = list(copies.filter(station=STATION)[:2])
     choices = local or list(copies[:2])
     if len(choices) > 1 or len(directory.ids.get(identity, ())) > 1:

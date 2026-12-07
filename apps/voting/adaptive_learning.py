@@ -11,7 +11,7 @@ from .catalogue_matching import normalise, variants
 from .freeform_matching import freeform_target
 from .models import (
     CleanedSong, EditionCandidate, EligibleEdition, MatchKeyMapping, RawSongTally,
-    RawVote, ReviewAudit, SongAlias, WeeklyChart,
+    RawVote, ReviewAudit, SongAlias, StationRecordingRedirect, WeeklyChart,
 )
 from .presentation import music_name
 from .services import parse_vote_input
@@ -129,7 +129,9 @@ def trusted_target(vote, stations):
         possible |= Q(artist__icontains=token) | Q(title__icontains=token)
     recordings = CleanedSong.objects.filter(
         possible, station__in=stations, status="verified",
-    ).exclude(pk=song.pk).order_by().values_list("artist", "title")
+    ).exclude(pk=song.pk).exclude(
+        pk__in=StationRecordingRedirect.objects.filter(station=vote.station).values("source_id")
+    ).order_by().values_list("artist", "title")
     for other_artist, other_title in recordings.iterator():
         name, track = normalise(other_artist), normalise(other_title)
         if ((not artist and (track == identity[1] or title in (track, f"{name} {track}", f"{track} {name}")))
@@ -283,8 +285,16 @@ def apply_learned_vote(vote, expected_status):
         if current.ai_status != expected_status:
             return current.ai_status == "approved"
         stations = catalogue_stations(current.station)
+        from .confirmed_recordings import STATION, confirmed_name
+        identity = confirmed_name(current.raw_input) if current.station == STATION else None
         method, reason = "human_confirmed", "reviewed_spelling"
-        if not aliases_for(current, stations).filter(reviewed_identity__isnull=False).exists():
+        if identity:
+            target = CleanedSong.objects.filter(station=STATION, status="verified", artist=identity[0],
+                                               title=identity[1], canonical_name=f"{identity[0]} - {identity[1]}").first()
+            if not target:
+                return hold_for_review(current, "confirmed_recording_pending")
+            method, reason = "station_confirmed", "confirmed_recording_name"
+        elif not aliases_for(current, stations).filter(reviewed_identity__isnull=False).exists():
             method = "verified_catalogue"
             target, reason = freeform_target(current, stations)
             if target is None:

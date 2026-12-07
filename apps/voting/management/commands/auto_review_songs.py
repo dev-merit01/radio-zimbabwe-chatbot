@@ -7,7 +7,8 @@ from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 from django.db.models import Min, Max
 
-from apps.voting.automatic_review import STATION, run_batch
+from apps.voting.automatic_review import REVIEW_INTERVAL, STATION, run_batch
+from apps.voting.recording_reconciliation import reconcile_recordings
 from apps.voting.models import CleanedSong, RawVote
 
 
@@ -18,9 +19,14 @@ class Command(BaseCommand):
         parser.add_argument("--watch", action="store_true")
 
     def handle(self, *args, **options):
+        next_consolidation = 0
         while True:
             try:
                 if settings.ADAPTIVE_VOTE_LEARNING and settings.AI_ALL_VOTES:
+                    if time.monotonic() >= next_consolidation:
+                        confirmed, others = reconcile_recordings()
+                        self.stdout.write(f"Recording consolidation station={STATION} confirmed={confirmed} other={others}")
+                        next_consolidation = time.monotonic() + REVIEW_INTERVAL.total_seconds()
                     totals = Counter()
                     while True:
                         n, outcomes = run_batch()
