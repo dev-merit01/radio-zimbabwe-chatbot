@@ -1,11 +1,14 @@
 from io import StringIO
+from threading import Barrier
+from unittest import skipUnless
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.management import call_command
-from django.test import TestCase, override_settings
+from django.db import connection
+from django.test import TestCase, TransactionTestCase, override_settings
 
 from apps.voting import vote_extraction
 from apps.voting.hybrid_backlog import clean_backlog
@@ -86,6 +89,8 @@ class HybridTests(TestCase):
         self.submit("c", "Mavuno - Mwedzi")
         result = clean_backlog(STATION, apply=True)
         self.assertEqual(result["receipts_after"], 0)
+        self.assertEqual(result["consensus_approved"], 3)
+        self.assertEqual(result["consensus_duplicate"], 1)
         self.assertEqual(CleanedSong.objects.filter(status="verified").count(), 1)
         self.assertEqual(RawVote.objects.filter(ai_status="approved").count(), 3)
         self.assertEqual(RawVote.objects.filter(ai_status="duplicate").count(), 1)
@@ -173,3 +178,29 @@ class ParserTests(TestCase):
             message.content = '{"artist_name": 123, "song_title": "Example"}'
             with self.assertRaises(vote_extraction.ExtractionUnavailable):
                 vote_extraction.extract_vote("example")
+
+
+# Production uses separate PostgreSQL connections for bounded parallel extraction.
+# TransactionTestCase lets those connections see committed setup rows.
+@skipUnless(connection.vendor == "postgresql", "PostgreSQL parallel backlog path")
+@override_settings(HYBRID_VOTE_MATCHING=True, AI_ALL_VOTES=True, ADAPTIVE_VOTE_LEARNING=True)
+class ParallelBacklogTests(TransactionTestCase):
+    def test_four_concurrent_parses_apply_eight_votes_once(self):
+        gate = Barrier(4)
+        for n in range(4):
+            artist, title = f"Artist {n}", f"Song {n}"
+            CleanedSong.objects.create(station=STATION, artist=artist, title=title, status="verified")
+            for user in ("left", "right"):
+                VotingService("telegram", f"{user}{n}").handle_incoming_text(f"{artist} - {title}")
+        RawVote.objects.update(ai_status="review")
+
+        def parse(raw):
+            gate.wait(timeout=5)
+            return tuple(raw.split(" - "))
+
+        with patch("apps.voting.vote_extraction.extract_vote", side_effect=parse) as extract:
+            result = clean_backlog(STATION, apply=True)
+            self.assertEqual(result["approved"], 8)
+            self.assertEqual(result["receipts_after"], 0)
+            self.assertEqual(extract.call_count, 4)
+            self.assertEqual(clean_backlog(STATION, apply=True)["due"], 0)

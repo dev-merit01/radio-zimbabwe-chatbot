@@ -3,6 +3,7 @@ import hashlib
 import json
 import re
 from datetime import timedelta
+from functools import lru_cache
 
 from django.conf import settings
 from django.core.cache import cache
@@ -24,6 +25,7 @@ def enabled(station):
     return station == STATION and settings.HYBRID_VOTE_MATCHING and settings.AI_ALL_VOTES and settings.ADAPTIVE_VOTE_LEARNING
 
 
+@lru_cache(maxsize=32768)
 def key(value):
     return normalise((value or "").replace("_", " "))
 
@@ -142,12 +144,17 @@ def proposal_for(station, artist, title):
     return SongProposal.objects.get_or_create(station=station, artist=artist, title=title)[0]
 
 
-def resolve_vote(vote, expected="review"):
+def prepare_vote(vote, songs):
+    _, preliminary = direct(vote, songs)
+    parsed = (None, None, False) if preliminary else entities(vote.station, vote.raw_input)
+    return preliminary, parsed
+
+
+def resolve_vote(vote, expected="review", *, prepared=None):
     if vote.ai_status != expected:
         return vote.ai_status
     # Network I/O occurs before taking catalogue / station / receipt locks.
-    _, preliminary = direct(vote, directory(vote.station))
-    artist, title, unavailable = (None, None, False) if preliminary else entities(vote.station, vote.raw_input)
+    preliminary, (artist, title, unavailable) = prepared or prepare_vote(vote, directory(vote.station))
     with transaction.atomic():
         lock_catalogue(vote.station)
         lock_station(vote.station)
