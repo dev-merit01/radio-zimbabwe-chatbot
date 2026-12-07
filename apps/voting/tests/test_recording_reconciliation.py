@@ -177,3 +177,24 @@ class RecordingReconciliationTests(TestCase):
         self.assertEqual(summary["unmapped"], 0)
         day = timezone.localdate()
         self.assertEqual(counts_for_show(show, day, day), {wrong.pk: 1, summary["target_id"]: 1})
+
+    @override_settings(HYBRID_VOTE_MATCHING=True)
+    def test_worker_discovers_new_station_and_reviews_ordinary_votes(self):
+        from io import StringIO
+        from unittest.mock import patch
+        from django.core.management import call_command
+        from apps.accounts.models import BroadcastStation
+
+        slug = "test_requests_fm"
+        BroadcastStation.objects.create(slug=slug, name="Test Requests FM", is_active=True)
+        self.song("New Band", "Morning Light", station=slug)
+        VotingService("telegram", "listener", slug).handle_incoming_text("Morning Light")
+        vote = RawVote.objects.get(station=slug)
+        RawVote.objects.filter(pk=vote.pk).update(ai_status="review")
+        output = StringIO()
+        with patch("apps.voting.vote_extraction.extract_vote", return_value=(None, "Morning Light")) as parser:
+            call_command("auto_review_songs", stdout=output)
+        parser.assert_called_once_with("Morning Light", station=slug)
+        self.assertIn(f"Hybrid review station={slug}", output.getvalue())
+        vote.refresh_from_db()
+        self.assertEqual(vote.ai_status, "approved")

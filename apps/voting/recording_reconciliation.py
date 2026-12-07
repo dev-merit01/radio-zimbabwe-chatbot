@@ -14,7 +14,7 @@ from .models import (
     CleanedSong, EditionCandidate, LearnedAlias, MatchKeyMapping, RawSongTally, RawVote, ReviewAudit, StationRecordingRedirect,
 )
 from .pipeline import lock_station, rebuild_tallies
-from .shared_catalogue import catalogue_stations, lock_catalogue
+from .shared_catalogue import catalogue_stations, lock_catalogue, verified_songs
 from .station_vote_policy import voting_rules_for_station
 
 
@@ -297,4 +297,7 @@ def reconcile_recordings(station=STATION):
             results[name[1]] = result
         else:
             totals.update({k:v for k,v in result.items() if k != "target_id"})
+    visible = Counter(identity(song, station) for song in verified_songs(station).only("artist", "title"))
+    for name in NETWORK_RECORDINGS:
+        results[name[1]]["visible_recordings"] = visible[name]
     return results, dict(totals)
