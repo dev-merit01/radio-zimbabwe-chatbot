@@ -27,7 +27,11 @@ def artist_key(value):
 
 
 def artist_matches(value, canonical):
-    left, right = artist_key(value).split(), artist_key(canonical).split()
+    return token_spelling_matches(artist_key(value), artist_key(canonical))
+
+
+def token_spelling_matches(value, canonical):
+    left, right = value.split(), canonical.split()
     if len(left) != len(right):
         return False
     differences = [(a, b) for a, b in zip(left, right) if a != b]
@@ -76,7 +80,7 @@ def distinctive(value):
     return len(value) >= 7 and value.isalpha() and value.isascii()
 
 
-def freeform_target(vote, stations):
+def freeform_target(vote, stations, *, alias_target=None):
     """Return (song, reason). A conflict must never fall through to AI."""
     titles, pairs = readings(vote.raw_input)
     if not titles and not pairs:
@@ -118,13 +122,16 @@ def freeform_target(vote, stations):
             for name in by_title.get(title, ())
         )):
             candidates.append(song)
-    if not candidates:
+    if candidates:
+        identities = {(s.artist.casefold(), s.title.casefold()) for s in candidates}
+        choices = [s for s in candidates if s.station == vote.station] or candidates
+        if len(identities) != 1 or len(choices) != 1:
+            return None, "ambiguous_catalogue_reading"
+        target = choices[0]
+    elif alias_target is not None:
+        target = alias_target
+    else:
         return None, ""
-    identities = {(s.artist.casefold(), s.title.casefold()) for s in candidates}
-    choices = [s for s in candidates if s.station == vote.station] or candidates
-    if len(identities) != 1 or len(choices) != 1:
-        return None, "ambiguous_catalogue_reading"
-    target = choices[0]
     copies = CleanedSong.objects.filter(station__in=stations, status="verified",
                                        artist__iexact=target.artist, title__iexact=target.title)
     if MatchKeyMapping.objects.filter(station=vote.station, cleaned_song__in=copies).exclude(

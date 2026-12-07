@@ -64,7 +64,8 @@ def clean_backlog(station, *, apply=False, force=False, batch_size=100):
             prepared = {}
         for vote in page:
             try:
-                results[resolve_vote(vote, prepared=prepared.get(raw_key(vote.raw_input)))] += 1
+                outcome = resolve_vote(vote, prepared=prepared.get(raw_key(vote.raw_input)), outcomes=results)
+                results[outcome] += 1
             except Exception:
                 results["errors"] += 1
                 logger.exception("Hybrid review deferred for receipt %s", vote.pk)
