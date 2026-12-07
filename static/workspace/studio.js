@@ -29,7 +29,6 @@
   let liveSearchTimer, eligibleSearchTimer, proposalSearchTimer;
   let eligibleSearchSequence = 0, proposalSearchSequence = 0;
   let catalogueYear = "";
-  let reviewStatus = "pending";
   let chartSize = 20, chartPeriod = "weekly";
   let selectedShowId = null, showsCache = [], showPolicyEnabled = false, activeVoteMultiplier = 1;
   let lastChartShowId = null;
@@ -302,7 +301,7 @@
       } else if (["review", "catalogue", "incoming"].includes(page)) {
         const incoming = page === "incoming";
         const d = await read(
-          `workspace/${incoming ? "incoming" : "songs"}?status=${page === "review" ? reviewStatus : "all"}&page=${pagination}&q=${encodeURIComponent(query)}${page === "catalogue" ? "&years=1&year=" + encodeURIComponent(catalogueYear) : ""}${incoming ? "&show_id=" + selectedShowId : ""}`,
+          `workspace/${incoming ? "incoming" : "songs"}?status=${page === "review" ? "pending" : "all"}&page=${pagination}&q=${encodeURIComponent(query)}${page === "catalogue" ? "&years=1&year=" + encodeURIComponent(catalogueYear) : ""}${incoming ? "&show_id=" + selectedShowId : ""}`,
         );
         let rows = d.items.map((r) =>
           incoming
@@ -316,7 +315,7 @@
               ? "Review queue"
               : "Song catalogue",
           (page === "review" && overview.station === "radio_zimbabwe"
-            ? `<label class="toolbar">Review status <select id="review-status"><option value="pending" ${reviewStatus === "pending" ? "selected" : ""}>Pending</option><option value="unidentified" ${reviewStatus === "unidentified" ? "selected" : ""}>Unidentified (${num(d.unidentified)})</option></select></label><p class="hint">AirVote rechecks unidentified entries automatically every six hours.</p>` : "") +
+            ? '<p class="hint">AirVote automatically rechecks pending songs every 10 minutes.</p>' : "") +
           search() +
             (page === "catalogue" ? `<label class="toolbar">Catalogue year <select id="catalogue-year"><option value="">All years</option>${d.years.map(year => `<option ${String(year) === catalogueYear ? "selected" : ""}>${esc(year)}</option>`).join("")}</select></label>` : "") +
             (rows.length
@@ -1071,7 +1070,6 @@
     eligibleSearchSequence++;
     proposalSearchSequence++;
     page = next;
-    reviewStatus = "pending";
     pagination = 1;
     query = "";
     generation++;
@@ -1793,12 +1791,6 @@
     if (e.target.closest("#modal-content .show-form") &&
         ["kind", "schedule_mode"].includes(e.target.name)) {
       syncShowFormVisibility();
-    }
-    if (e.target.id === "review-status") {
-      reviewStatus = e.target.value;
-      pagination = 1;
-      render();
-      return;
     }
     if (e.target.id === "catalogue-year") {
       catalogueYear = e.target.value;

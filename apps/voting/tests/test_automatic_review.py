@@ -47,14 +47,22 @@ class AutomaticReviewTests(TestCase):
         self.assertEqual(MatchKeyMapping.objects.get(match_key=raw.match_key).cleaned_song, self.song)
         self.assertFalse(SongAlias.objects.filter(song=self.song, source="reviewer").exists())
 
-    def test_unidentified_reconsidered_with_published_evidence(self):
+    def test_pending_song_rechecked_after_ten_minutes(self):
         raw = self.ballot("North Avenue - New Moon")
-        self.assertEqual(run_batch()[1]["no_unique_recording"], 1)
-        source = CleanedSong.objects.get(status="unidentified")
-        self.assertEqual(run_batch()[0], 0)
+        start = timezone.now()
+        # Simulate a held row left behind by the previous version of the worker.
+        source = CleanedSong.objects.get(status="pending")
+        CleanedSong.objects.filter(pk=source.pk).update(status="unidentified", auto_review_after=start + timedelta(hours=6))
+        with patch("apps.voting.automatic_review.timezone.now", return_value=start):
+            self.assertEqual(run_batch()[1]["no_unique_recording"], 1)
+        source.refresh_from_db()
+        self.assertEqual(source.status, "pending")
+        self.assertEqual(source.auto_review_after, start + timedelta(minutes=10))
         self.publish("North Avenue", "New Moon")
-        CleanedSong.objects.filter(pk=source.pk).update(auto_review_after=timezone.now() - timedelta(seconds=1))
-        self.assertEqual(run_batch()[1]["verified"], 1)
+        with patch("apps.voting.automatic_review.timezone.now", return_value=start + timedelta(minutes=9, seconds=59)):
+            self.assertEqual(run_batch()[0], 0)
+        with patch("apps.voting.automatic_review.timezone.now", return_value=start + timedelta(minutes=10)):
+            self.assertEqual(run_batch()[1]["verified"], 1)
         raw.refresh_from_db()
         self.assertEqual(raw.ai_status, "approved")
         self.assertEqual(ReviewAudit.objects.get(action="verified").details["automatic_source"], "published_chart")

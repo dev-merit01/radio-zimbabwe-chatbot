@@ -15,17 +15,16 @@ from .recording_directory import RecordingDirectory, key
 from .shared_catalogue import catalogue_stations, lock_catalogue
 
 STATION = "radio_zimbabwe"
-OPEN = ("pending", "unidentified")
+REVIEW_INTERVAL = timedelta(minutes=10)
 
 
-def hold(song, reason, *, protected=False):
-    next_check = timezone.now() + timedelta(hours=6)
-    status = song.status if protected else "unidentified"
-    if song.status != status or song.auto_review_reason != reason:
+def hold(song, reason):
+    next_check = timezone.now() + REVIEW_INTERVAL
+    if song.auto_review_reason != reason:
         ReviewAudit.objects.create(station=song.station, action="auto_song_review", details={
-            "song_id": song.pk, "outcome": status, "reason": reason,
+            "song_id": song.pk, "outcome": "pending", "reason": reason,
         })
-    CleanedSong.objects.filter(pk=song.pk).update(status=status, auto_review_reason=reason,
+    CleanedSong.objects.filter(pk=song.pk).update(auto_review_reason=reason,
                                                  auto_review_after=next_check)
     return reason, 0
 
@@ -36,7 +35,7 @@ def decide(song_id):
     for slug in sorted(catalogue_stations(STATION)):
         lock_station(slug)
     now = timezone.now()
-    song = CleanedSong.objects.select_for_update().filter(station=STATION, pk=song_id, status__in=OPEN).filter(
+    song = CleanedSong.objects.select_for_update().filter(station=STATION, pk=song_id, status="pending").filter(
         Q(auto_review_after__isnull=True) | Q(auto_review_after__lte=now)
     ).first()
     if not song:
@@ -44,7 +43,7 @@ def decide(song_id):
     if (song.candidate_editions.exists() or song.match_keys.exclude(station=STATION).exists()
             or ReviewAudit.objects.filter(station=STATION, actor__isnull=False,
                                           details__before__id=song.pk).exists()):
-        return hold(song, "protected_record", protected=True)
+        return hold(song, "protected_record")
     directory = RecordingDirectory.for_station(STATION)
     identity = directory.from_song(song)
     if not identity:
@@ -78,12 +77,12 @@ def decide(song_id):
     for mapping in mappings:
         witness = RawVote(station=STATION, match_key=mapping.match_key)
         if not can_assign_key(witness, mapping):
-            return hold(song, "protected_history", protected=True)
+            return hold(song, "protected_history")
     source = "verified_catalogue" if target else "published_chart"
     if not target and CleanedSong.objects.filter(
         station__in=peers, status="rejected", artist__iexact=artist, title__iexact=title,
     ).exists():
-        return hold(song, "previously_rejected_recording", protected=True)
+        return hold(song, "previously_rejected_recording")
     if not target and (key(song.artist), key(song.title)) != identity:
         canonical = f"{artist} - {title}"
         if CleanedSong.objects.filter(station=STATION, canonical_name__iexact=canonical).exists():
@@ -98,7 +97,11 @@ def decide(song_id):
 
 def run_batch(limit=25):
     now = timezone.now()
-    queue = CleanedSong.objects.filter(station=STATION, status__in=OPEN).filter(
+    # An older worker may finish a hold while the rolling release is in progress.
+    station_songs = CleanedSong.objects.filter(station=STATION)
+    station_songs.filter(status="unidentified").update(status="pending", auto_review_after=None)
+    station_songs.filter(status="pending", auto_review_after__gt=now + 2 * REVIEW_INTERVAL).update(auto_review_after=None)
+    queue = station_songs.filter(status="pending").filter(
         Q(auto_review_after__isnull=True) | Q(auto_review_after__lte=now))
     ids = list(queue.order_by("pk").values_list("pk", flat=True)[:limit])
     results = Counter()
