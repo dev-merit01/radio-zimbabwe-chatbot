@@ -92,6 +92,28 @@ class AdaptiveLearningTests(ReviewFixtures, TestCase):
         conflict = self.submit("conflict")
         self.assertFalse(apply_learned_vote(conflict, "awaiting"))
 
+    def test_owner_confirmed_title_credits_only_local_copy_and_rejects_conflicts(self):
+        local = CleanedSong.objects.create(station=self.show.station, artist=self.song.artist,
+                                           title=self.song.title, status="verified")
+        for song in (self.song, local):
+            SongAlias.objects.create(station=song.station, song=song, kind="full",
+                                     value=song.title, source="confirmed_recording", is_approved=True,
+                                     reviewed_identity={"artist": song.artist, "title": song.title,
+                                                        "submission": ["", "bright horizon"]})
+        vote = self.submit("title-only", text=local.title.upper(), show=self.show)
+        with patch("apps.voting.ai.match_vote_with_llm", side_effect=AssertionError):
+            process_vote(vote)
+            process_vote(vote)
+        self.assertEqual(counts_for_show(self.show, vote.vote_date, vote.vote_date), {local.pk: 1})
+        other = CleanedSong.objects.create(station="classic_263", artist="Rival", title="Other",
+                                           status="verified")
+        SongAlias.objects.create(station=other.station, song=other, kind="full",
+                                 value=local.title, is_approved=True)
+        conflict = self.submit("conflicting-alias", text=local.title, show=self.show)
+        process_vote(conflict)
+        conflict.refresh_from_db()
+        self.assertEqual(conflict.ai_status, "review")
+
     def test_each_station_credits_only_its_own_chart(self):
         self.teach()
         stations = ("radio_zimbabwe", "national_fm", "power_fm", "classic_263",
