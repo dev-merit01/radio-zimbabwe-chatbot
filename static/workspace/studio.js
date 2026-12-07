@@ -301,11 +301,12 @@
             : '') + '</aside></div>';
       } else if (["review", "catalogue", "incoming"].includes(page)) {
         const incoming = page === "incoming";
+        const ballots = page === "review" && reviewStatus === "review_ballots";
         const d = await read(
           `workspace/${incoming ? "incoming" : "songs"}?status=${page === "review" ? reviewStatus : "all"}&page=${pagination}&q=${encodeURIComponent(query)}${page === "catalogue" ? "&years=1&year=" + encodeURIComponent(catalogueYear) : ""}${incoming ? "&show_id=" + selectedShowId : ""}`,
         );
         let rows = d.items.map((r) =>
-          incoming
+          ballots ? `<tr><td>${esc(r.text)}</td><td>${esc(r.show)}</td><td>${esc(r.date)}</td></tr>` : incoming
             ? `<tr><td>${esc(r.text)}</td><td><strong>${esc(r.source_label || r.source || r.channel)}</strong></td><td>${esc(r.listener)}</td><td>${esc(new Date(r.received_at).toLocaleString())}</td></tr>`
             : `<tr><td><strong>${esc(r.title)}</strong><br>${esc(r.artist)}<br><small>Song ID: ${r.id} · Catalogue year ${esc(r.catalogue_year)}</small></td>${permissions.is_admin ? `<td>${num(r.votes)}</td>` : ''}<td>${esc(r.status)}</td>${permissions.can_review ? `<td><div class="row-actions">${btn("Edit", "edit", r.id) + (r.status === "verified" ? "" : btn("Verify", "verified", r.id)) + btn("Reject", "rejected", r.id) + btn("Merge", "merge", r.id)}</div></td>` : ''}</tr>`,
         );
@@ -316,12 +317,12 @@
               ? "Review queue"
               : "Song catalogue",
           (page === "review" && overview.station === "radio_zimbabwe"
-            ? `<label class="toolbar">Review status <select id="review-status"><option value="pending" ${reviewStatus === "pending" ? "selected" : ""}>Pending</option><option value="unidentified" ${reviewStatus === "unidentified" ? "selected" : ""}>Unidentified (${num(d.unidentified)})</option></select></label><p class="hint">AirVote rechecks unidentified entries automatically every six hours.</p>` : "") +
+            ? `<label class="toolbar">Show <select id="review-status"><option value="pending" ${ballots ? "" : "selected"}>Pending songs</option><option value="review_ballots" ${ballots ? "selected" : ""}>Individual votes awaiting review</option></select></label>` : "") +
           search() +
             (page === "catalogue" ? `<label class="toolbar">Catalogue year <select id="catalogue-year"><option value="">All years</option>${d.years.map(year => `<option ${String(year) === catalogueYear ? "selected" : ""}>${esc(year)}</option>`).join("")}</select></label>` : "") +
             (rows.length
               ? table(
-                  incoming
+                  ballots ? ["Vote", "Chart show", "Vote date"] : incoming
                     ? ["Vote", "Source", "Listener", "Received"]
                     : ["Song", ...(permissions.is_admin ? ["All-time mapped votes"] : []),
                        "Status", ...(permissions.can_review ? ["Actions"] : [])],
@@ -2030,4 +2031,3 @@
   }
 
 })();
-

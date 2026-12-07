@@ -20,7 +20,7 @@ OPEN = ("pending", "unidentified")
 
 def hold(song, reason, *, protected=False):
     next_check = timezone.now() + timedelta(hours=6)
-    status = song.status if protected else "unidentified"
+    status = "pending"
     if song.status != status or song.auto_review_reason != reason:
         ReviewAudit.objects.create(station=song.station, action="auto_song_review", details={
             "song_id": song.pk, "outcome": status, "reason": reason,
@@ -37,7 +37,7 @@ def decide(song_id):
         lock_station(slug)
     now = timezone.now()
     song = CleanedSong.objects.select_for_update().filter(station=STATION, pk=song_id, status__in=OPEN).filter(
-        Q(auto_review_after__isnull=True) | Q(auto_review_after__lte=now)
+        Q(status="unidentified") | Q(auto_review_after__isnull=True) | Q(auto_review_after__lte=now)
     ).first()
     if not song:
         return "already_processed", 0
@@ -69,7 +69,7 @@ def decide(song_id):
     submissions = votes.order_by().values_list("raw_input", flat=True).distinct()
     alias_keys = {normalise(title), normalise(song.title), normalise(song.canonical_name)}
     for text in submissions:
-        if directory.from_text(text) != identity:
+        if directory.ranked_reading(text)[0] != identity:
             return hold(song, "conflicting_ballot_text")
         alias_keys.add(normalise(text))
     if SongAlias.objects.filter(station__in=peers, is_approved=True, song__status="verified",
@@ -99,7 +99,7 @@ def decide(song_id):
 def run_batch(limit=25):
     now = timezone.now()
     queue = CleanedSong.objects.filter(station=STATION, status__in=OPEN).filter(
-        Q(auto_review_after__isnull=True) | Q(auto_review_after__lte=now))
+        Q(status="unidentified") | Q(auto_review_after__isnull=True) | Q(auto_review_after__lte=now))
     ids = list(queue.order_by("pk").values_list("pk", flat=True)[:limit])
     results = Counter()
     for song_id in ids:
