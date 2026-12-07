@@ -21,8 +21,8 @@ class FreeformCatalogueTests(TestCase):
         self.song = CleanedSong.objects.create(
             station="radio_zimbabwe",
             artist="Jnr Spragga",
-            title="Daka",
-            canonical_name="Jnr Spragga - Daka",
+            title="Saka",
+            canonical_name="Jnr Spragga - Saka",
             status="verified",
         )
 
@@ -47,8 +47,8 @@ class FreeformCatalogueTests(TestCase):
     def test_typo_missing_separator_reverse_and_short_title(self):
         for index, text in enumerate(
             (
-                "jnr spraga daka", "daka jnr spraga", "jnr spraga - daka",
-                "daka", "Spraga Dak", "dak spraga", "Jnr Spraga - Dak",
+                "jnr spraga saka", "saka jnr spraga", "jnr spraga - saka",
+                "saka", "Spraga Sak", "sak spraga", "Jnr Spraga - Sak",
             )
         ):
             with self.subTest(text=text):
@@ -60,20 +60,20 @@ class FreeformCatalogueTests(TestCase):
         self.assertEqual(CleanedSongTally.objects.get(cleaned_song=self.song).count, 7)
 
     def test_shortened_title_competes_with_neighbouring_songs(self):
-        # Both Daka and Dakar could be shortened to "Dak". Even a confident
+        # Both Saka and Sakar could be shortened to "Sak". Even a confident
         # AI selection must not silently count an ambiguous short-form vote.
         CleanedSong.objects.create(
-            station="radio_zimbabwe", artist="Jnr Spragga", title="Dakar",
-            canonical_name="Jnr Spragga - Dakar", status="verified",
+            station="radio_zimbabwe", artist="Jnr Spragga", title="Sakar",
+            canonical_name="Jnr Spragga - Sakar", status="verified",
         )
-        vote = self.vote("Spraga Dak")
+        vote = self.vote("Spraga Sak")
         self.approve(vote)
         vote.refresh_from_db()
         self.assertEqual(vote.ai_status, "review")
         self.assertFalse(CleanedSongTally.objects.exists())
 
-    def test_existing_spraga_dak_pending_vote_is_recovered(self):
-        vote = self.vote("Spraga Dak")
+    def test_existing_spraga_sak_pending_vote_is_recovered(self):
+        vote = self.vote("Spraga Sak")
         with patch(
             "apps.voting.ai.match_vote_with_llm",
             return_value={"matched": False, "confidence": "none",
@@ -105,11 +105,11 @@ class FreeformCatalogueTests(TestCase):
         CleanedSong.objects.create(
             station="radio_zimbabwe",
             artist="Another Artist",
-            title="Daka",
-            canonical_name="Another Artist - Daka",
+            title="Saka",
+            canonical_name="Another Artist - Saka",
             status="verified",
         )
-        vote = self.vote("daka")
+        vote = self.vote("saka")
         self.approve(vote)
         vote.refresh_from_db()
         self.assertEqual(vote.ai_status, "review")
@@ -119,18 +119,18 @@ class FreeformCatalogueTests(TestCase):
         CleanedSong.objects.create(
             station="radio_zimbabwe",
             artist="Jnr Spraga",
-            title="Daka",
-            canonical_name="Jnr Spraga - Daka",
+            title="Saka",
+            canonical_name="Jnr Spraga - Saka",
             status="verified",
         )
-        vote = self.vote("jnr spraggaa daka")
+        vote = self.vote("jnr spraggaa saka")
         self.approve(vote)
         vote.refresh_from_db()
         self.assertEqual(vote.ai_status, "review")
 
     def test_wrong_artist_version_and_extra_words_do_not_count(self):
         for index, text in enumerate(
-            ("Winky D daka", "jnr spragga daka remix", "Jnr Spragga Daka Banana")
+            ("Winky D saka", "jnr spragga saka remix", "Jnr Spragga Saka Banana")
         ):
             vote = self.vote(text, str(index))
             self.approve(vote)
@@ -268,7 +268,7 @@ class FreeformCatalogueTests(TestCase):
         self.assertFalse(CleanedSongTally.objects.exists())
 
     def pending(self):
-        vote = self.vote("jnr spraga daka")
+        vote = self.vote("jnr spraga saka")
         with patch(
             "apps.voting.ai.match_vote_with_llm", return_value={"matched": False}
         ):
@@ -295,7 +295,7 @@ class FreeformCatalogueTests(TestCase):
     @override_settings(ALLOW_REPEAT_SONG=False)
     def test_recovered_variation_does_not_double_count_listener(self):
         vote, _placeholder = self.pending()
-        correct = self.vote("Jnr Spragga - Daka")
+        correct = self.vote("Jnr Spragga - Saka")
         self.approve(correct)
         call_command("retry_catalogue_votes", stdout=StringIO())
         self.approve(vote)
@@ -312,7 +312,7 @@ class FreeformCatalogueTests(TestCase):
 
     def test_existing_pending_mapping_does_not_trap_future_votes(self):
         old, _placeholder = self.pending()
-        new = self.vote("jnr spraga daka", "second")
+        new = self.vote("jnr spraga saka", "second")
         self.approve(new)
         old.refresh_from_db()
         new.refresh_from_db()

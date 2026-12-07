@@ -167,17 +167,17 @@ class AdaptiveLearningTests(ReviewFixtures, TestCase):
         self.assertEqual(ambiguous.ai_status, "review")
         self.assertEqual(counts_for_show(self.show, accepted.vote_date, accepted.vote_date), {self.song.pk: 1})
 
-    def test_freeform_daka_live_and_replay_count_listeners(self):
+    def test_freeform_saka_live_and_replay_count_listeners(self):
         song = CleanedSong.objects.create(station=self.show.station, artist="Jnr Spragga",
-                                         title="Daka", status="verified")
-        first = self.submit("listener", "4 Junior Spraga Daka", self.show)
-        repeated = self.submit("listener", "Daka_Junior Spraga", self.show)
+                                         title="Saka", status="verified")
+        first = self.submit("listener", "4 Junior Spraga Saka", self.show)
+        repeated = self.submit("listener", "Saka_Junior Spraga", self.show)
         self.send_to_review(first)
         with patch("apps.voting.ai.match_vote_with_llm", side_effect=AssertionError):
             self.assertTrue(apply_learned_vote(first, "review"))
             process_vote(repeated)
-            for i, phrase in enumerate(("Artist Jnr Spragga Daka", "Daka by Junior Spraga",
-                                        "vote for Daka", "Daka")):
+            for i, phrase in enumerate(("Artist Jnr Spragga Saka", "Saka by Junior Spraga",
+                                        "vote for Saka", "Saka")):
                 process_vote(self.submit(f"another-{i}", phrase, self.show))
             process_vote(repeated)
         repeated.refresh_from_db()
@@ -206,10 +206,10 @@ class AdaptiveLearningTests(ReviewFixtures, TestCase):
             self.assertEqual(amb.matching_diagnostic.matched_song_id, other.pk)
 
     def test_numbered_artist_reading_competes_with_literal_numeric_title(self):
-        CleanedSong.objects.create(station=self.show.station, artist="Junior Spraga", title="Daka", status="verified")
-        CleanedSong.objects.create(station=self.show.station, artist="Rival", title="4 Junior Spraga Daka", status="verified")
+        CleanedSong.objects.create(station=self.show.station, artist="Junior Spraga", title="Saka", status="verified")
+        CleanedSong.objects.create(station=self.show.station, artist="Rival", title="4 Junior Spraga Saka", status="verified")
         with patch("apps.voting.ai.match_vote_with_llm", side_effect=AssertionError):
-            vote = self.submit("numbered", "4 Junior Spraga Daka", self.show)
+            vote = self.submit("numbered", "4 Junior Spraga Saka", self.show)
             process_vote(vote)
         self.assertEqual(vote.matching_diagnostic.decision_reason, "ambiguous_catalogue_reading")
 
@@ -218,9 +218,9 @@ class AdaptiveLearningTests(ReviewFixtures, TestCase):
         from django.core.management import call_command
 
         song = CleanedSong.objects.create(station="radio_zimbabwe", artist="Jnr Spragga",
-                                         title="Daka", status="verified")
-        first = self.submit("same", "4 Junior Spraga Daka")
-        second = self.submit("same", "Daka by Junior Spraga")
+                                         title="Saka", status="verified")
+        first = self.submit("same", "4 Junior Spraga Saka")
+        second = self.submit("same", "Saka by Junior Spraga")
         self.send_to_review(first)
         self.send_to_review(second)
         output = StringIO()

@@ -1,4 +1,4 @@
-"""Regression tests for long title-only radio votes such as Ndakainamatira.
+"""Regression tests for long title-only radio votes such as Ndakazvionera.
 
 No mocked high-confidence model response may bypass candidate uniqueness,
 station isolation, duplicate protection or recording-version rules.
@@ -22,8 +22,8 @@ class DistinctiveTitleOnlyTests(TestCase):
     def setUp(self):
         self.song = CleanedSong.objects.create(
             station="radio_zimbabwe", artist="Gracewave.Zw",
-            title="Ndakainamatira Nyaya Iyoyi",
-            canonical_name="Gracewave.Zw - Ndakainamatira Nyaya Iyoyi",
+            title="Ndakazvionera Nyaya Iyoyi",
+            canonical_name="Gracewave.Zw - Ndakazvionera Nyaya Iyoyi",
             status="verified",
         )
 
@@ -47,7 +47,7 @@ class DistinctiveTitleOnlyTests(TestCase):
         return mock.call_args.args[2]
 
     def test_unique_long_first_word_is_ai_confirmed_and_counted(self):
-        vote = self.submit("Ndakainamatira", "long-title")
+        vote = self.submit("Ndakazvionera", "long-title")
         self.assertEqual(vote.artist_normalized, "unknown artist")
         candidate_list = self.run_ai(vote)
         self.assertEqual([x["id"] for x in candidate_list], [self.song.pk])
@@ -66,28 +66,28 @@ class DistinctiveTitleOnlyTests(TestCase):
         for exhaustive in (True, False):
             with self.subTest(exhaustive=exhaustive):
                 ranked = ranked_candidates(
-                    "radio_zimbabwe", "Unknown Artist", "Ndakainamatira",
+                    "radio_zimbabwe", "Unknown Artist", "Ndakazvionera",
                     exhaustive=exhaustive,
                 )
                 self.assertEqual(ranked[0][3].pk, self.song.pk)
                 self.assertEqual(
-                    automatic_candidate(ranked, "Unknown Artist", "Ndakainamatira"),
+                    automatic_candidate(ranked, "Unknown Artist", "Ndakazvionera"),
                     self.song,
                 )
 
     def test_shared_long_prefix_is_ambiguous_even_if_llm_is_confident(self):
         CleanedSong.objects.create(
             station="radio_zimbabwe", artist="Another Artist",
-            title="Ndakainamatira Nyaya Yangu",
-            canonical_name="Another Artist - Ndakainamatira Nyaya Yangu",
+            title="Ndakazvionera Nyaya Yangu",
+            canonical_name="Another Artist - Ndakazvionera Nyaya Yangu",
             status="verified",
         )
-        ranked = ranked_candidates("radio_zimbabwe", "Unknown Artist", "Ndakainamatira")
+        ranked = ranked_candidates("radio_zimbabwe", "Unknown Artist", "Ndakazvionera")
         self.assertEqual(len(ranked), 2)
         self.assertIsNone(
-            automatic_candidate(ranked, "Unknown Artist", "Ndakainamatira")
+            automatic_candidate(ranked, "Unknown Artist", "Ndakazvionera")
         )
-        vote = self.submit("Ndakainamatira", "shared-title")
+        vote = self.submit("Ndakazvionera", "shared-title")
         self.run_ai(vote)
         vote.refresh_from_db()
         self.assertEqual(vote.ai_status, "review")
@@ -107,14 +107,14 @@ class DistinctiveTitleOnlyTests(TestCase):
 
     def test_wrong_version_or_company_does_not_qualify(self):
         self.assertFalse(
-            ranked_candidates("radio_zimbabwe", "Unknown Artist", "Ndakainamatira Live")
+            ranked_candidates("radio_zimbabwe", "Unknown Artist", "Ndakazvionera Live")
         )
         self.assertFalse(
-            ranked_candidates("separate_station", "Unknown Artist", "Ndakainamatira")
+            ranked_candidates("separate_station", "Unknown Artist", "Ndakazvionera")
         )
 
     def test_pending_historical_vote_retries_and_maps_once(self):
-        vote = self.submit("Ndakainamatira", "pending-title")
+        vote = self.submit("Ndakazvionera", "pending-title")
         self.run_ai(vote, matched=False)
         vote.refresh_from_db()
         self.assertEqual(vote.ai_status, "review")

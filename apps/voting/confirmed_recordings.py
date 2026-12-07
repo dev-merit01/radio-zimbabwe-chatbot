@@ -8,6 +8,10 @@ STATION = "radio_zimbabwe"
 ISIBINDI = ("Godolude", "Isibindi Seliquor")
 YADEUKA = ("King Alpha Kadiki", "Yadeuka Yadeuka")
 MUDODODO = ("Taruvinga Manjokota", "Mudododo")
+NDAKAINAMATIRA = ("Gracewave.Zw", "Ndakainamatira Nyaya Iyoyi")
+DAKA = ("JNR SPRAGGA", "DAKA")
+NETWORK_RECORDINGS = (NDAKAINAMATIRA, DAKA)
+DAKA_PATTERN = r"(^|\W|_)daka($|\W|_)"
 CONFIRMED = (ISIBINDI, YADEUKA)
 
 
@@ -18,7 +22,19 @@ def compact(value):
 
 
 @lru_cache(maxsize=4096)
-def confirmed_name(text):
+def network_name(text):
+    if "ndakainamatira" in text.casefold():
+        return NDAKAINAMATIRA
+    if re.search(DAKA_PATTERN, text, re.IGNORECASE):
+        return DAKA
+    return None
+
+
+@lru_cache(maxsize=4096)
+def confirmed_name(text, station=STATION):
+    network = network_name(text)
+    if network or station != STATION:
+        return network
     if MUDODODO[1].casefold() in text.casefold():
         return MUDODODO
     return catalogue_confirmed_name(text)
