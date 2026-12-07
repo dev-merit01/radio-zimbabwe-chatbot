@@ -86,11 +86,15 @@ def promote(proposal_id):
                     "proposal_id": proposal.pk, "song_id": target.pk,
                 })
         proposal.save(update_fields=["adjudicated", "retry_after", "recording"])
+    outcome = Counter()
     if proposal.recording_id:
+        outcome["matched_proposals"] = 1
         # These are still ordinary review receipts, subject to edition and repeat rules.
         # A crash here is repaired by the next catalogue-change sweep.
         for ballot in RawVote.objects.filter(hybrid_review__proposal=proposal, ai_status="review").order_by("pk").iterator():
-            resolve_vote(ballot)
+            decision = resolve_vote(ballot)
+            outcome["consensus_" + decision] += 1
+    return outcome
 
 
 def create_recording(proposal, artist, title):

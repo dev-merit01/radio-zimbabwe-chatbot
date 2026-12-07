@@ -10,7 +10,7 @@ from django.utils import timezone
 from .automatic_review import metadata_only, review_metadata
 from .hybrid_matching import directory, prepare_vote, resolve_vote, revision
 from .vote_extraction import raw_key
-from .models import PendingNewSong, RawVote, SongProposal
+from .models import CleanedSong, PendingNewSong, RawVote, SongProposal
 from .song_consensus import promote
 
 logger = logging.getLogger(__name__)
@@ -73,7 +73,7 @@ def clean_backlog(station, *, apply=False, force=False, batch_size=100):
     proposals = SongProposal.objects.filter(station=station, recording__isnull=True, evidence__vote__ai_status="review")
     for pk in proposals.annotate(n=Count("evidence__vote__user_id", distinct=True)).filter(n__gte=3).values_list("pk", flat=True):
         try:
-            promote(pk)
+            results.update(promote(pk))
         except Exception:
             results["errors"] += 1
             logger.exception("Hybrid review deferred for proposal %s", pk)
@@ -84,6 +84,9 @@ def clean_backlog(station, *, apply=False, force=False, batch_size=100):
             results["errors"] += 1
             logger.exception("Hybrid review deferred for song %s", song.pk)
     results["metadata_only_after"] = metadata.count()
+    results["pending_catalogue_after"] = CleanedSong.objects.filter(station=station, status="pending").count()
+    for reason, count in review.order_by().values_list("hybrid_review__reason").annotate(total=Count("pk")):
+        results["remaining_" + (reason or "unexamined")] = count
     results["receipts_after"] = review.count()
     results["groups_after"] = review.order_by().values("match_key").distinct().count()
     return results

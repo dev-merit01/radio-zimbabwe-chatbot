@@ -89,6 +89,8 @@ class HybridTests(TestCase):
         self.submit("c", "Mavuno - Mwedzi")
         result = clean_backlog(STATION, apply=True)
         self.assertEqual(result["receipts_after"], 0)
+        self.assertEqual(result["consensus_approved"], 3)
+        self.assertEqual(result["consensus_duplicate"], 1)
         self.assertEqual(CleanedSong.objects.filter(status="verified").count(), 1)
         self.assertEqual(RawVote.objects.filter(ai_status="approved").count(), 3)
         self.assertEqual(RawVote.objects.filter(ai_status="duplicate").count(), 1)
