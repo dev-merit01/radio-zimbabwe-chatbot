@@ -102,14 +102,15 @@ def create_recording(proposal, artist, title):
     name = f"{artist} - {title}"
     local = CleanedSong.objects.filter(station=station)
     if any((key(a), key(t)) == (key(artist), key(title)) for a, t in
-           local.filter(status="rejected").values_list("artist", "title")):
+           local.filter(status="rejected").exclude(auto_review_reason="duplicate_pending").values_list("artist", "title")):
         return None
     matches = list(local.filter(canonical_name__iexact=name)[:2])
     if not matches:
         return CleanedSong.objects.create(station=station, artist=artist, title=title,
                                           canonical_name=name, status="verified")
     song = matches[0]
-    if (len(matches) != 1 or song.status != "pending" or song.candidate_editions.exists()
+    consolidated = song.status == "rejected" and song.auto_review_reason == "duplicate_pending"
+    if (len(matches) != 1 or (song.status != "pending" and not consolidated) or song.candidate_editions.exists()
             or ReviewAudit.objects.filter(station=station, actor__isnull=False, details__before__id=song.pk).exists()):
         return None
     for mapping in song.match_keys.all():
@@ -117,5 +118,6 @@ def create_recording(proposal, artist, title):
         if mapping.station != station or not can_assign_key(witness, mapping):
             return None
     song.artist, song.title, song.canonical_name, song.status = artist, title, name, "verified"
-    song.save(update_fields=["artist", "title", "canonical_name", "status", "updated_at"])
+    song.auto_review_reason = ""
+    song.save(update_fields=["artist", "title", "canonical_name", "status", "auto_review_reason", "updated_at"])
     return song
