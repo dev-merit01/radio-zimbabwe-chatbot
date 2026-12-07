@@ -357,10 +357,10 @@ def assign_unassigned(request):
         raise ValueError("Invalid unassigned vote or show.")
     if not isinstance(body, str) or not 3 <= len(body.strip()) <= 100:
         raise ValueError("Please enter a valid Artist - Song.")
-    valid, error = validate_submission(body.strip())
+    station = get_active_station(request)
+    valid, error = validate_submission(body.strip(), station)
     if not valid:
         raise ValueError(error)
-    station = get_active_station(request)
     with transaction.atomic():
         lock_station(station)
         row = UnassignedVote.objects.select_for_update().filter(

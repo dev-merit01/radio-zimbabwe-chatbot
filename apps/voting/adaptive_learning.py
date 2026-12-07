@@ -27,6 +27,14 @@ def expression(text):
 
 
 def remember_reviewed_votes(votes, target, actor, *, edited_from=None):
+    if actor and actor.is_authenticated:
+        from .models import LearnedAlias
+        from .vote_extraction import raw_key
+
+        for station, raw in votes.order_by().values_list("station", "raw_input").distinct().iterator():
+            if raw.strip() and (not edited_from or expression(raw) == edited_from):
+                LearnedAlias.objects.update_or_create(station=station, raw_key=raw_key(raw),
+                                                      defaults={"recording": target})
     for raw in votes.order_by("raw_input").values_list("raw_input", flat=True).distinct()[:100]:
         key = normalise(raw)
         parts = expression(raw)
@@ -272,7 +280,7 @@ def hold_for_review(vote, reason, method="human_confirmed"):
 
 def apply_learned_vote(vote, expected_status):
     """True if applied, False for unsafe evidence, None if ordinary matching should run."""
-    from .pipeline import lock_station, record_matching_diagnostic, update_song_tally
+    from .pipeline import lock_station
 
     if not settings.ADAPTIVE_VOTE_LEARNING or not settings.AI_ALL_VOTES:
         return None
@@ -308,53 +316,60 @@ def apply_learned_vote(vote, expected_status):
                 return hold_for_review(current, "conflicting_catalogue_reading")
             if aliases_for(current, stations).filter(song=target, source="catalogue_history").exists():
                 method, reason = "catalogue_history", "reviewed_ballot_and_prior_show_count"
-        if not allowed_in_edition(current, target):
-            return hold_for_review(current, "edition_ineligible_or_archived", method)
-        duplicate = already_counted(current, target)
-        legacy = not current.chart_show_id or current.chart_show.kind == "legacy"
-        if legacy:
-            # The legacy reconciler assumes its raw totals contain the same
-            # population as its listener rows. Defer mixed-mode history.
-            keys = MatchKeyMapping.objects.filter(station=current.station, cleaned_song=target)
-            if RawVote.objects.filter(
-                Q(match_key=current.match_key) | Q(match_key__in=keys.values("match_key")),
-                station=current.station, vote_date=current.vote_date, chart_show__isnull=False,
-            ).exclude(chart_show__kind="legacy").exists():
-                return hold_for_review(current, "mixed_legacy_history", method)
-        mapping = MatchKeyMapping.objects.select_related("cleaned_song").filter(
-            station=current.station, match_key=current.match_key,
-        ).first()
-        previous_id = mapping.cleaned_song_id if mapping else None
-        if previous_id != target.pk:
-            if not can_assign_key(current, mapping):
-                return hold_for_review(current, "protected_mapping_or_history", method)
-            if mapping is None:
-                mapping = MatchKeyMapping(station=current.station, match_key=current.match_key,
-                                          sample_display_name=current.display_name)
-            mapping.cleaned_song = target
-            mapping.is_auto_mapped = True
-        mapping.vote_count = RawSongTally.objects.filter(
-            station=current.station, match_key=current.match_key,
-        ).aggregate(n=Sum("count"))["n"] or 0
-        mapping.save()
-        current.ai_status = "duplicate" if duplicate else "approved"
-        current.save(update_fields=["ai_status"])
-        if legacy:
-            update_song_tally(current.station, target.pk, current.vote_date)
-        if previous_id and previous_id != target.pk:
-            CleanedSong.objects.filter(
-                pk=previous_id, status__in=("pending", "unidentified"), match_keys__isnull=True,
-                candidate_editions__isnull=True,
-            ).update(status="rejected")
-        ReviewAudit.objects.create(station=current.station, action="auto_match", details={
-            "decision": current.ai_status,
-            "method": method, "vote_id": current.pk,
-            "song_id": target.pk, "from_song_id": previous_id,
-        })
-        record_matching_diagnostic(current, [], {}, method=method,
-                                   decision=current.ai_status, reason="listener_already_counted" if duplicate else reason,
-                                   matched_song=target)
-        return not duplicate
+        return apply_target_locked(current, target, method, reason)
+
+
+def apply_target_locked(current, target, method, reason):
+    """Caller holds catalogue, station and vote locks, in that order."""
+    from .pipeline import record_matching_diagnostic, update_song_tally
+
+    if not allowed_in_edition(current, target):
+        return hold_for_review(current, "edition_ineligible_or_archived", method)
+    duplicate = already_counted(current, target)
+    legacy = not current.chart_show_id or current.chart_show.kind == "legacy"
+    if legacy:
+        # The legacy reconciler assumes its raw totals contain the same
+        # population as its listener rows. Defer mixed-mode history.
+        keys = MatchKeyMapping.objects.filter(station=current.station, cleaned_song=target)
+        if RawVote.objects.filter(
+            Q(match_key=current.match_key) | Q(match_key__in=keys.values("match_key")),
+            station=current.station, vote_date=current.vote_date, chart_show__isnull=False,
+        ).exclude(chart_show__kind="legacy").exists():
+            return hold_for_review(current, "mixed_legacy_history", method)
+    mapping = MatchKeyMapping.objects.select_related("cleaned_song").filter(
+        station=current.station, match_key=current.match_key,
+    ).first()
+    previous_id = mapping.cleaned_song_id if mapping else None
+    if previous_id != target.pk:
+        if not can_assign_key(current, mapping):
+            return hold_for_review(current, "protected_mapping_or_history", method)
+        if mapping is None:
+            mapping = MatchKeyMapping(station=current.station, match_key=current.match_key,
+                                      sample_display_name=current.display_name)
+        mapping.cleaned_song = target
+        mapping.is_auto_mapped = True
+    mapping.vote_count = RawSongTally.objects.filter(
+        station=current.station, match_key=current.match_key,
+    ).aggregate(n=Sum("count"))["n"] or 0
+    mapping.save()
+    current.ai_status = "duplicate" if duplicate else "approved"
+    current.save(update_fields=["ai_status"])
+    if legacy:
+        update_song_tally(current.station, target.pk, current.vote_date)
+    if previous_id and previous_id != target.pk:
+        CleanedSong.objects.filter(
+            pk=previous_id, status__in=("pending", "unidentified"), match_keys__isnull=True,
+            candidate_editions__isnull=True,
+        ).update(status="rejected")
+    ReviewAudit.objects.create(station=current.station, action="auto_match", details={
+        "decision": current.ai_status,
+        "method": method, "vote_id": current.pk,
+        "song_id": target.pk, "from_song_id": previous_id,
+    })
+    record_matching_diagnostic(current, [], {}, method=method,
+                               decision=current.ai_status, reason="listener_already_counted" if duplicate else reason,
+                               matched_song=target)
+    return not duplicate
 
 
 def revisit_review_queue():
@@ -364,6 +379,10 @@ def revisit_review_queue():
     if not cache.add("airvote:adaptive:tick", 1, 30):
         return
     queue = RawVote.objects.filter(ai_status="review")
+    from .hybrid_matching import enabled
+    from .confirmed_recordings import STATION
+    if enabled(STATION):
+        queue = queue.exclude(station=STATION)
     cursor, ceiling = cache.get("airvote:adaptive:page") or (0, 0)
     if not ceiling:
         ceiling = queue.order_by("-pk").values_list("pk", flat=True).first() or 0

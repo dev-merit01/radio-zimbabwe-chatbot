@@ -226,7 +226,7 @@ def receive(request, provider):
             )
             # Safe acknowledgement to Bird itself; never reply to the listener.
             return JsonResponse({"ok": True, "unassigned": True}, status=202)
-        valid, reason = validate_submission(vote_text)
+        valid, reason = validate_submission(vote_text, station)
         if not valid:
             return JsonResponse({"ok": True, "ignored": True, "reason": reason})
         with transaction.atomic():

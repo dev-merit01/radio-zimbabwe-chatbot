@@ -9,6 +9,8 @@ from django.db.models import Min, Max
 
 from apps.voting.automatic_review import REVIEW_INTERVAL, STATION, run_batch
 from apps.voting.recording_reconciliation import reconcile_recordings
+from apps.voting.hybrid_matching import enabled
+from apps.voting.hybrid_backlog import clean_backlog
 from apps.voting.models import CleanedSong, RawVote
 
 
@@ -26,9 +28,11 @@ class Command(BaseCommand):
                     if time.monotonic() >= next_consolidation:
                         confirmed, others = reconcile_recordings()
                         self.stdout.write(f"Recording consolidation station={STATION} confirmed={confirmed} other={others}")
+                        if enabled(STATION):
+                            self.stdout.write(f"Hybrid review {dict(clean_backlog(STATION, apply=True))}")
                         next_consolidation = time.monotonic() + REVIEW_INTERVAL.total_seconds()
                     totals = Counter()
-                    while True:
+                    while not enabled(STATION):
                         n, outcomes = run_batch()
                         totals.update(outcomes)
                         if not n:

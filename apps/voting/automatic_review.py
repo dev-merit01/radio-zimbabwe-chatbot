@@ -116,3 +116,49 @@ def run_batch(limit=25):
         results[result] += 1
         results["votes_approved"] += approved
     return len(ids), results
+
+
+def metadata_only(station):
+    """A catalogue row may have no surviving individual vote. Never infer a listener."""
+    keys = RawVote.objects.filter(station=station).order_by().values("match_key")
+    mapped = MatchKeyMapping.objects.filter(station=station, match_key__in=keys).values("cleaned_song_id")
+    return CleanedSong.objects.filter(station=station, status__in=("pending", "unidentified")).exclude(pk__in=mapped)
+
+
+def review_metadata(song, stamp, force=False):
+    from .hybrid_matching import catalogue_match, digest, direct, directory, entities, revision
+
+    raw = song.title if normalise(song.artist) in ("", "unknown", "unknown artist") else f"{song.artist} - {song.title}"
+    signature = digest([stamp, raw])
+    if not force and song.hybrid_review_revision == signature and (
+        song.auto_review_after is None or song.auto_review_after > timezone.now()
+    ):
+        return "unchanged"
+    witness = RawVote(station=song.station, raw_input=raw)
+    _, route = direct(witness, directory(song.station))
+    artist, title, outage = (None, None, False) if route else entities(song.station, raw)
+    with transaction.atomic():
+        lock_catalogue(song.station)
+        for slug in sorted(catalogue_stations(song.station)):
+            lock_station(slug)
+        current = metadata_only(song.station).filter(pk=song.pk, artist=song.artist, title=song.title).first()
+        if not current:
+            return "changed"
+        songs = directory(song.station)
+        target, reason = direct(witness, songs)
+        if not reason:
+            target, reason = catalogue_match(artist, title, songs)
+        if target and not current.candidate_editions.exists() and not ReviewAudit.objects.filter(
+            station=song.station, actor__isnull=False, details__before__id=song.pk,
+        ).exists() and all(m.station == song.station and can_assign_key(
+            RawVote(station=m.station, match_key=m.match_key), m) for m in current.match_keys.all()
+        ):
+            review_song(song.station, None, song.pk, "merge", target.pk, station_only=True,
+                        automatic_source="hybrid_metadata")
+            return "merged"
+        CleanedSong.objects.filter(pk=song.pk).update(
+            status="pending", hybrid_review_revision=digest([revision(song.station, songs), raw]),
+            auto_review_reason="protected_metadata" if target else reason,
+            auto_review_after=timezone.now() + REVIEW_INTERVAL if outage else None,
+        )
+        return "held"

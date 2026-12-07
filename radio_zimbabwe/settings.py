@@ -277,3 +277,7 @@ AIRVOTE_BOOTSTRAP_LICENCES = env.json("AIRVOTE_BOOTSTRAP_LICENCES", default={})
 # New company-wide licence rollout. Until enabled, old station grants remain valid.
 AIRVOTE_COMPANY_LICENSING_ENFORCED = env.bool("AIRVOTE_COMPANY_LICENSING_ENFORCED", default=False)
 AIRVOTE_COMPANY_BOOTSTRAP_LICENCES = env.json("AIRVOTE_COMPANY_BOOTSTRAP_LICENCES", default={})
+
+# The hybrid resolver is rolled out independently of other stations.
+HYBRID_VOTE_MATCHING = env.bool("HYBRID_VOTE_MATCHING", default=False)
+VOTE_EXTRACTION_MODEL = env.str("VOTE_EXTRACTION_MODEL", default="gpt-4o-mini")

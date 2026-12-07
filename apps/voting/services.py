@@ -285,7 +285,17 @@ def parse_vote_input(text: str):
     return artist, song
 
 
-def validate_submission(text):
+def intake_parts(text, station):
+    parts = parse_vote_input(text)
+    if not parts and station:
+        from .hybrid_matching import enabled
+        if enabled(station):
+            # The NLP worker gets the exact ballot. Intake still enforces content and quota rules.
+            return None, text.strip()
+    return parts
+
+
+def validate_submission(text, station=None):
     """Cheap pre-storage gate shared by providers, manual entry and intake."""
     if isinstance(text, str) and text.strip().lower() in {
         "/start",
@@ -297,7 +307,7 @@ def validate_submission(text):
     valid, error = validate_vote_content(text)
     if not valid:
         return valid, error
-    parsed = parse_vote_input(text)
+    parsed = intake_parts(text, station)
     if not parsed:
         return False, "Please use: Artist - Song. Example: Winky D - Ijipita"
     artist, title = parsed
@@ -334,10 +344,10 @@ class VotingService:
             return self._welcome_message()
         if text.lower() in {"/help", "help"}:
             return self._help_message()
-        valid, error = validate_submission(text)
+        valid, error = validate_submission(text, self.station)
         if not valid:
             return error
-        parsed = parse_vote_input(text)
+        parsed = intake_parts(text, self.station)
         if not parsed:
             return "Please use: Artist - Song. Example: Winky D - Ijipita"
         artist_raw, song_raw = parsed

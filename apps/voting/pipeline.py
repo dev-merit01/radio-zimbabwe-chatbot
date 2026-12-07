@@ -174,6 +174,9 @@ def process_vote(vote):
 
     # The AI-first workflow also handles opt-in reuse of reviewed spellings.
     if settings.AI_ALL_VOTES:
+        from .hybrid_matching import enabled, resolve_vote
+        if enabled(vote.station):
+            return resolve_vote(vote, expected="awaiting")
         return process_vote_with_ai(vote)
 
     station = vote.station
@@ -654,6 +657,8 @@ def review_song(
                 raise ValueError("Another station has a verified copy. Ask an administrator to merge the songs.")
             if existing:
                 action, target_id = "merge", existing.pk
+        from .models import LearnedAlias
+
         affected = list(recording_ids)
         write_stations = (station,) if station_only else peers
         review_keys = list(MatchKeyMapping.objects.filter(
@@ -670,6 +675,7 @@ def review_song(
             MatchKeyMapping.objects.filter(station__in=write_stations, cleaned_song_id__in=recording_ids).update(
                 cleaned_song=target
             )
+            LearnedAlias.objects.filter(station__in=write_stations, recording_id__in=recording_ids).update(recording=target)
             affected.append(target.id)
             # Preserve original record and immutable archive snapshots.
             song.status = "rejected"
@@ -713,6 +719,8 @@ def review_song(
             station=station, match_key__in=review_keys, ai_status="review",
         )
         edited_recording = action == "edit" and before["name"] != song.canonical_name
+        if edited_recording or action in {"pending", "rejected"}:
+            LearnedAlias.objects.filter(recording_id__in=recording_ids).delete()
         if edited_recording or action in {"pending", "rejected", "merge"}:
             SongAlias.objects.filter(
                 song_id__in=recording_ids, reviewed_identity__isnull=False,
