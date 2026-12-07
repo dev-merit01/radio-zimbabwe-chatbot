@@ -198,10 +198,10 @@ def songs(request):
     if not request.user.is_superuser:
         # Presenters may choose from a shared verified catalogue, not review
         # other programmes' unverified songs.
-        if status in {"pending", "rejected"}:
+        if status in {"pending", "unidentified", "rejected"}:
             return JsonResponse({"error": "Catalogue review is restricted to administrators."}, status=403)
         qs = qs.filter(status="verified")
-    if status in {"pending", "verified", "rejected"}:
+    if status in {"pending", "unidentified", "verified", "rejected"}:
         qs = qs.filter(status=status)
     years = list(catalogue_year_options(qs)) if request.GET.get("years") == "1" else []
     year = request.GET.get("year")
@@ -222,6 +222,8 @@ def songs(request):
         {
             **meta,
             "years": years,
+            "unidentified": (CleanedSong.objects.filter(station=station, status="unidentified").count()
+                             if request.user.is_superuser and status in {"pending", "unidentified"} else 0),
             "items": [
                 {
                     "id": s.id,

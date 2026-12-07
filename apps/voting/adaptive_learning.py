@@ -258,7 +258,7 @@ def hold_for_review(vote, reason, method="human_confirmed"):
                     artist=music_name(vote.artist_normalized), title=music_name(vote.song_normalized),
                     status="pending",
                 )
-            if local.status == "pending":
+            if local.status in ("pending", "unidentified"):
                 mappings.create(station=vote.station, match_key=vote.match_key, cleaned_song=local,
                                 sample_display_name=vote.display_name, is_auto_mapped=False)
         vote.ai_status = "review"
@@ -333,7 +333,7 @@ def apply_learned_vote(vote, expected_status):
             update_song_tally(current.station, target.pk, current.vote_date)
         if previous_id and previous_id != target.pk:
             CleanedSong.objects.filter(
-                pk=previous_id, status="pending", match_keys__isnull=True,
+                pk=previous_id, status__in=("pending", "unidentified"), match_keys__isnull=True,
                 candidate_editions__isnull=True,
             ).update(status="rejected")
         ReviewAudit.objects.create(station=current.station, action="auto_match", details={

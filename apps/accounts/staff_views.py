@@ -345,7 +345,7 @@ def section_records(request, scope, tab):
         station = scope["selected_station"].pk
         source = get_object_or_404(
             CleanedSong, pk=song_review_id(request.GET["merge_song"]), station=station,
-            status__in=("pending", "verified"),
+            status__in=("pending", "unidentified", "verified"),
         )
         result["merge_source"] = source
         search = request.GET.get("merge_q", "").strip()[:100]
