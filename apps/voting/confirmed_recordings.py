@@ -7,6 +7,7 @@ from functools import lru_cache
 STATION = "radio_zimbabwe"
 ISIBINDI = ("Godolude", "Isibindi Seliquor")
 YADEUKA = ("King Alpha Kadiki", "Yadeuka Yadeuka")
+MUDODODO = ("Taruvinga Manjokota", "Mudododo")
 CONFIRMED = (ISIBINDI, YADEUKA)
 
 
@@ -18,6 +19,13 @@ def compact(value):
 
 @lru_cache(maxsize=4096)
 def confirmed_name(text):
+    if MUDODODO[1].casefold() in text.casefold():
+        return MUDODODO
+    return catalogue_confirmed_name(text)
+
+
+@lru_cache(maxsize=4096)
+def catalogue_confirmed_name(text):
     words = re.findall(r"[^\W_]+", text.casefold())
     joined = "".join(words)
     if "yadeuka" in joined:
