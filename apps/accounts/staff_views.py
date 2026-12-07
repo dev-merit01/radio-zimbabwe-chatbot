@@ -376,7 +376,7 @@ def staff_song_review(request):
     song_id = song_review_id(request.POST.get("song", ""))
     target_id = song_review_id(request.POST.get("target", "")) if decision == "merge" else None
     try:
-        review_song(
+        resolved = review_song(
             scope["selected_station"].pk, user, song_id, decision, target_id=target_id,
             artist=request.POST.get("artist"), title=request.POST.get("title"), station_only=True,
         )
@@ -385,7 +385,10 @@ def staff_song_review(request):
     except ValueError as exc:
         messages.error(request, str(exc))
     else:
-        messages.success(request, success[decision])
+        message = success[decision]
+        if decision in {"verified", "merge"}:
+            message += f" Votes approved: {resolved}."
+        messages.success(request, message)
         if decision == "merge":
             query = request.GET.copy()
             query.pop("merge_song", None)

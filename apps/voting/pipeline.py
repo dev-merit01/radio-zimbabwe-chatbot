@@ -97,7 +97,7 @@ def rebuild_tallies(station, song_ids=None, date_range=None):
         # RawSongTally intentionally retains all received submissions. Exclude
         # new votes not yet approved by AI/reviewer from published counts.
         excluded = RawVote.objects.filter(
-            station=station, ai_status__in=("awaiting", "review"),
+            station=station, ai_status__in=("awaiting", "review", "duplicate"),
             match_key__in=mapping_qs.order_by().values("match_key"),
         ).annotate(
             song_id=Subquery(
@@ -145,7 +145,7 @@ def update_song_tally(station, song_id, date):
     # Votes awaiting or declined by AI stay in raw auditing totals only.
     excluded = RawVote.objects.filter(
         station=station, vote_date=date, match_key__in=keys,
-        ai_status__in=("awaiting", "review"),
+        ai_status__in=("awaiting", "review", "duplicate"),
     ).count()
     count = max(0, count - excluded)
     if not settings.ALLOW_REPEAT_SONG:
@@ -368,7 +368,7 @@ def process_vote_with_ai(vote):
     )
 
     # Retried/duplicate work must not purchase additional AI requests.
-    if RawVote.objects.filter(pk=vote.pk, ai_status__in=("approved", "review")).exists():
+    if RawVote.objects.filter(pk=vote.pk, ai_status__in=("approved", "review", "duplicate")).exists():
         return
 
     from .adaptive_learning import aliases_for, already_counted, apply_learned_vote, hold_for_review
@@ -476,7 +476,7 @@ def process_vote_with_ai(vote):
     with transaction.atomic():
         lock_station(station)
         current = RawVote.objects.select_for_update().get(pk=vote.pk, station=station)
-        if current.ai_status in ("approved", "review"):
+        if current.ai_status in ("approved", "review", "duplicate"):
             return
         if settings.ADAPTIVE_VOTE_LEARNING and aliases_for(
             current, catalogue_stations(station),
@@ -494,8 +494,11 @@ def process_vote_with_ai(vote):
                 pk=chosen.pk, station__in=catalogue_stations(station), status="verified",
                 artist=chosen.artist, title=chosen.title,
             ).first()
-        if chosen and settings.ADAPTIVE_VOTE_LEARNING and already_counted(current, chosen):
-            chosen = None
+        if chosen and settings.ADAPTIVE_VOTE_LEARNING:
+            from .adaptive_learning import allowed_in_edition
+
+            if not allowed_in_edition(current, chosen) or already_counted(current, chosen):
+                chosen = None
         if mapping and chosen and mapping.cleaned_song_id != chosen.pk:
             if unresolved_mapping(mapping):
                 previous = mapping.cleaned_song
@@ -725,12 +728,13 @@ def review_song(
             remember_reviewed_votes(
                 reviewed_votes, target if action == "merge" else song, actor, edited_from=edited_from,
             )
+        resolved = 0
         if action in {"verified", "merge"}:
             # Manual approval resolves reviewed (already AI-checked) votes,
             # but never silently approves votes whose AI jobs are still queued.
             from .adaptive_learning import approve_reviewed_group
 
-            approve_reviewed_group(reviewed_votes, station, target if action == "merge" else song)
+            resolved = approve_reviewed_group(reviewed_votes, station, target if action == "merge" else song)
         if action != "edit":
             for slug in sorted(write_stations):
                 rebuild_tallies(slug, song_ids=affected)
@@ -744,3 +748,4 @@ def review_song(
                 "target_id": target_id,
             },
         )
+        return resolved
