@@ -14,7 +14,7 @@ from jellyfish import jaro_winkler_similarity
 from . import vote_extraction as llm
 from .adaptive_learning import apply_target_locked, hold_for_review
 from .catalogue_matching import normalise, phonetic_spelling, variants
-from .confirmed_recordings import MUDODODO, STATION, confirmed_name
+from .confirmed_recordings import MUDODODO, NETWORK_RECORDINGS, confirmed_name
 from .models import LearnedAlias, PendingNewSong, RawVote, SongProposal, VoteExtraction
 from .pipeline import lock_station
 from .services import parse_vote_input
@@ -22,7 +22,7 @@ from .shared_catalogue import lock_catalogue, verified_songs
 
 
 def enabled(station):
-    return station == STATION and settings.HYBRID_VOTE_MATCHING and settings.AI_ALL_VOTES and settings.ADAPTIVE_VOTE_LEARNING
+    return settings.HYBRID_VOTE_MATCHING and settings.AI_ALL_VOTES and settings.ADAPTIVE_VOTE_LEARNING
 
 
 @lru_cache(maxsize=32768)
@@ -82,7 +82,10 @@ def catalogue_match(artist, title, songs):
 
 
 def direct(vote, songs):
-    name = confirmed_name(vote.raw_input) if vote.station == STATION else None
+    name = confirmed_name(vote.raw_input, vote.station)
+    if name in NETWORK_RECORDINGS:
+        target = next((s for s in songs if (s.artist, s.title) == name), None)
+        return (target, "station_confirmed") if target else (None, "confirmed_recording_pending")
     if name == MUDODODO:
         # The station explicitly assigned every ballot containing this title, including older corrections.
         target = next((s for s in songs if s.station == vote.station and (s.artist, s.title) == name), None)
@@ -128,7 +131,7 @@ def entities(station, text):
     try:
         if cache.get(outage):
             raise llm.ExtractionUnavailable()
-        artist, title = grounded_entities(text, *llm.extract_vote(text))
+        artist, title = grounded_entities(text, *llm.extract_vote(text, station=station))
     except llm.ExtractionUnavailable:
         cache.add(outage, True, 60)
         artist, title = parse_vote_input(text) or (None, None)

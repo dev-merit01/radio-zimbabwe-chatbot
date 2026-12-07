@@ -28,7 +28,7 @@ class HybridTests(TestCase):
                                                                "LOCATION": self.id()}}))
         self.addCleanup(cache.clear)
         self.extract = self.enterContext(patch("apps.voting.vote_extraction.extract_vote",
-                                              side_effect=lambda raw: tuple(raw.split(" - ", 1)) if " - " in raw else (None, raw)))
+                                              side_effect=lambda raw, station: tuple(raw.split(" - ", 1)) if " - " in raw else (None, raw)))
         self.choose = self.enterContext(patch("apps.voting.vote_extraction.choose_spelling", side_effect=lambda pairs: pairs[0]))
 
     def song(self, artist="Meridian", title="Bright Horizon"):
@@ -45,7 +45,7 @@ class HybridTests(TestCase):
     def test_live_and_backlog_use_same_fuzzy_and_cached_parse(self):
         song = self.song()
         phrase = "Meridien Bright Horizon"
-        self.extract.side_effect = lambda _: ("Meridien", "Bright Horizon")
+        self.extract.side_effect = lambda _, station: ("Meridien", "Bright Horizon")
         first = self.submit("one", phrase)
         self.assertEqual(first.ai_status, "approved")
         VotingService("telegram", "two", STATION).handle_incoming_text(phrase)
@@ -112,7 +112,7 @@ class HybridTests(TestCase):
         clean_backlog(STATION, apply=True)
         self.song()
         self.assertEqual(clean_backlog(STATION, apply=True)["approved"], 1)
-        self.extract.assert_called_once_with(vote.raw_input)
+        self.extract.assert_called_once_with(vote.raw_input, station=STATION)
 
     def test_confirmed_spellings_bypass_provider_and_respect_locked_show(self):
         self.song("King Alpha Kadiki", "Yadeuka Yadeuka")
@@ -124,7 +124,7 @@ class HybridTests(TestCase):
         self.extract.assert_not_called()
 
     def test_title_only_hallucination_does_not_create_artist_evidence(self):
-        self.extract.side_effect = lambda _: ("Imaginary Singer", "Silver Moon")
+        self.extract.side_effect = lambda _, station: ("Imaginary Singer", "Silver Moon")
         vote = self.submit("one", "Silver Moon")
         self.assertIsNone(vote.hybrid_review.artist_name)
         self.assertIsNone(vote.hybrid_review.proposal_id)
@@ -194,7 +194,7 @@ class ParallelBacklogTests(TransactionTestCase):
                 VotingService("telegram", f"{user}{n}").handle_incoming_text(f"{artist} - {title}")
         RawVote.objects.update(ai_status="review")
 
-        def parse(raw):
+        def parse(raw, station):
             gate.wait(timeout=5)
             return tuple(raw.split(" - "))
 

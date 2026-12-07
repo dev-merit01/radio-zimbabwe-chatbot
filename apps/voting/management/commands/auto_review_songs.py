@@ -3,10 +3,11 @@ import time
 from collections import Counter
 
 from django.conf import settings
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import close_old_connections
 from django.db.models import Min, Max
 
+from apps.accounts.models import station_choices
 from apps.voting.automatic_review import REVIEW_INTERVAL, STATION, run_batch
 from apps.voting.recording_reconciliation import reconcile_recordings
 from apps.voting.hybrid_matching import enabled
@@ -15,10 +16,34 @@ from apps.voting.models import CleanedSong, RawVote
 
 
 class Command(BaseCommand):
-    help = "Review Radio Zimbabwe song groups automatically, including newly arriving entries."
+    help = "Review song groups across registered stations, including newly arriving entries."
 
     def add_arguments(self, parser):
         parser.add_argument("--watch", action="store_true")
+
+    def sweep(self, watch):
+        stations = [slug for slug, _ in station_choices()]
+        failed = set()
+        # Complete confirmed recording corrections everywhere before invoking the parser.
+        for station in stations:
+            try:
+                confirmed, others = reconcile_recordings(station)
+                self.stdout.write(f"Recording consolidation station={station} confirmed={confirmed} other={others}")
+            except Exception:
+                failed.add(station)
+                logging.getLogger(__name__).exception("Recording consolidation failed station=%s", station)
+        for station in stations:
+            if station not in failed and enabled(station):
+                try:
+                    result = clean_backlog(station, apply=True)
+                    self.stdout.write(f"Hybrid review station={station} {dict(result)}")
+                    if result["errors"]:
+                        failed.add(station)
+                except Exception:
+                    failed.add(station)
+                    logging.getLogger(__name__).exception("Hybrid review failed station=%s", station)
+        if failed and not watch:
+            raise CommandError(f"Review failed for {', '.join(sorted(failed))}")
 
     def handle(self, *args, **options):
         next_consolidation = 0
@@ -26,11 +51,8 @@ class Command(BaseCommand):
             try:
                 if settings.ADAPTIVE_VOTE_LEARNING and settings.AI_ALL_VOTES:
                     if time.monotonic() >= next_consolidation:
-                        confirmed, others = reconcile_recordings()
-                        self.stdout.write(f"Recording consolidation station={STATION} confirmed={confirmed} other={others}")
-                        if enabled(STATION):
-                            self.stdout.write(f"Hybrid review {dict(clean_backlog(STATION, apply=True))}")
                         next_consolidation = time.monotonic() + REVIEW_INTERVAL.total_seconds()
+                        self.sweep(options["watch"])
                     totals = Counter()
                     while not enabled(STATION):
                         n, outcomes = run_batch()

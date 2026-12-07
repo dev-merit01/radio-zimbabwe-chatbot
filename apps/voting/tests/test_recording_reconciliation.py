@@ -127,3 +127,53 @@ class RecordingReconciliationTests(TestCase):
         self.assertEqual((result["approved"], result["duplicates"]), (1, 1))
         self.assertEqual(CleanedSongTally.objects.get(cleaned_song=other).count, 10)
         self.assertEqual(CleanedSongTally.objects.get(cleaned_song_id=result["target_id"]).count, 1)
+
+    @override_settings(HYBRID_VOTE_MATCHING=True)
+    def test_network_rules_share_recordings_and_keep_counts_in_the_original_show(self):
+        from unittest.mock import patch
+        from apps.voting.confirmed_recordings import DAKA, NDAKAINAMATIRA
+        from apps.voting.models import LearnedAlias
+        from apps.voting.shared_catalogue import catalogue_stations
+
+        sister = "national_fm"
+        self.assertIn(sister, catalogue_stations(STATION))
+        grace = self.song(*NDAKAINAMATIRA)
+        daka = self.song(*DAKA, station=sister)
+        alternate = self.song("Grace Wave", "Ndakainamatira", station=sister)
+        other = self.song("Someone", "Dakar Dreams", station=sister)
+        shows = [ChartShow.objects.create(station=slug, name="Top Requests") for slug in (STATION, sister)]
+        phrase = "My vote is _DAKA!"
+        for show in shows:
+            LearnedAlias.objects.create(station=show.station, raw_key=phrase.casefold(), recording=other)
+            for listener, wording in (("one", phrase), ("two", "NDAKAINAMATIRA!"), ("three", "Dakar Dreams")):
+                VotingService("telegram", listener, show.station).handle_incoming_text(wording, chart_show=show)
+            RawVote.objects.filter(station=show.station).update(ai_status="review")
+        with patch("apps.voting.vote_extraction.extract_vote", side_effect=AssertionError):
+            for show in shows:
+                summary, _ = reconcile_recordings(show.station)
+                self.assertEqual(summary[DAKA[1]]["target_id"], daka.pk)
+                self.assertEqual(summary[NDAKAINAMATIRA[1]]["target_id"], grace.pk)
+                self.assertEqual(summary[DAKA[1]]["approved"], 1)
+                self.assertEqual(summary[NDAKAINAMATIRA[1]]["approved"], 1)
+                self.assertFalse(verified_songs(show.station).filter(pk=alternate.pk).exists())
+                self.assertTrue(verified_songs(show.station).filter(pk=other.pk).exists())
+                VotingService("telegram", "later", show.station).handle_incoming_text(phrase, chart_show=show)
+                process_vote(RawVote.objects.latest("pk"))
+                day = timezone.localdate()
+                self.assertEqual(counts_for_show(show, day, day), {daka.pk: 2, grace.pk: 1})
+                self.assertEqual(reconcile_recordings(show.station)[0][DAKA[1]]["examined"], 0)
+
+    def test_network_rule_reassigns_only_matching_counted_receipts_on_shared_key(self):
+        from apps.voting.confirmed_recordings import DAKA
+
+        show = ChartShow.objects.create(station="power_fm", name="Requests")
+        wrong = self.song("Other artist", "Other song", station=show.station)
+        for listener, wording in (("one", "DAKA"), ("two", "Other song")):
+            VotingService("telegram", listener, show.station).handle_incoming_text(wording, chart_show=show)
+        RawVote.objects.filter(station=show.station).update(match_key="mixed-key", ai_status="approved")
+        MatchKeyMapping.objects.create(station=show.station, match_key="mixed-key", cleaned_song=wrong)
+        summary = reconcile_recordings(show.station)[0][DAKA[1]]
+        self.assertEqual(summary["historical_reassigned"], 1)
+        self.assertEqual(summary["unmapped"], 0)
+        day = timezone.localdate()
+        self.assertEqual(counts_for_show(show, day, day), {wrong.pk: 1, summary["target_id"]: 1})

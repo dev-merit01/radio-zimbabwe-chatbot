@@ -293,12 +293,15 @@ def apply_learned_vote(vote, expected_status):
         if current.ai_status != expected_status:
             return current.ai_status == "approved"
         stations = catalogue_stations(current.station)
-        from .confirmed_recordings import STATION, confirmed_name
-        identity = confirmed_name(current.raw_input) if current.station == STATION else None
+        from .confirmed_recordings import NETWORK_RECORDINGS, confirmed_name
+        identity = confirmed_name(current.raw_input, current.station)
         method, reason = "human_confirmed", "reviewed_spelling"
         if identity:
-            target = CleanedSong.objects.filter(station=STATION, status="verified", artist=identity[0],
-                                               title=identity[1], canonical_name=f"{identity[0]} - {identity[1]}").first()
+            from .shared_catalogue import verified_songs
+            scope = (verified_songs(current.station) if identity in NETWORK_RECORDINGS
+                     else CleanedSong.objects.filter(station=current.station))
+            target = scope.filter(status="verified", artist=identity[0], title=identity[1],
+                                  canonical_name=f"{identity[0]} - {identity[1]}").first()
             if not target:
                 return hold_for_review(current, "confirmed_recording_pending")
             method, reason = "station_confirmed", "confirmed_recording_name"
@@ -373,16 +376,12 @@ def apply_target_locked(current, target, method, reason):
 
 
 def revisit_review_queue():
-    if not settings.ADAPTIVE_VOTE_LEARNING or not settings.AI_ALL_VOTES:
+    if settings.HYBRID_VOTE_MATCHING or not settings.ADAPTIVE_VOTE_LEARNING or not settings.AI_ALL_VOTES:
         return
     # Across matching workers, examine at most one small page per interval.
     if not cache.add("airvote:adaptive:tick", 1, 30):
         return
     queue = RawVote.objects.filter(ai_status="review")
-    from .hybrid_matching import enabled
-    from .confirmed_recordings import STATION
-    if enabled(STATION):
-        queue = queue.exclude(station=STATION)
     cursor, ceiling = cache.get("airvote:adaptive:page") or (0, 0)
     if not ceiling:
         ceiling = queue.order_by("-pk").values_list("pk", flat=True).first() or 0
