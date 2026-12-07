@@ -51,8 +51,47 @@ def aliases_for(vote, stations):
     )
 
 
+def confirmed_station_copy(vote, stations, aliases):
+    """Resolve an explicitly confirmed spelling to the receiving station's recording."""
+    local = list(aliases.filter(station=vote.station, source="confirmed_recording").select_related("song")[:2])
+    if len(local) != 1 or any(mark in vote.raw_input for mark in ("#", ";", "\n")):
+        return None
+    alias = local[0]
+    song = alias.song
+    expected = expression(alias.value)
+    actual = expression(vote.raw_input)
+    if not expected or not actual or alias.reviewed_identity != {
+        "artist": song.artist, "title": song.title, "submission": expected,
+    }:
+        return None
+    if actual != expected and actual != ["", normalise(alias.value)]:
+        return None
+    if variants(vote.raw_input) != variants(song.title):
+        return None
+
+    copies = CleanedSong.objects.filter(
+        station__in=stations, status="verified", artist__iexact=song.artist, title__iexact=song.title,
+    )
+    # Two local IDs would split the count. Also defer when this station already
+    # counts votes against a different station's copy of the recording.
+    others = copies.exclude(pk=song.pk)
+    if others.filter(station=vote.station).exists() or MatchKeyMapping.objects.filter(
+        station=vote.station, cleaned_song__in=others,
+    ).exists():
+        return None
+    if aliases.exclude(song__in=copies).exists() or SongAlias.objects.filter(
+        station__in=stations, station=F("song__station"), is_approved=True, song__status="verified",
+        kind="title", normalised=normalise(song.title),
+    ).exclude(song__in=copies).exists():
+        return None
+    return song
+
+
 def trusted_target(vote, stations):
-    rows = list(aliases_for(vote, stations).select_related("song")[:2])
+    aliases = aliases_for(vote, stations)
+    if aliases.filter(source="confirmed_recording").exists():
+        return confirmed_station_copy(vote, stations, aliases)
+    rows = list(aliases.select_related("song")[:2])
     if len(rows) != 1:
         return None
     alias = rows[0]
