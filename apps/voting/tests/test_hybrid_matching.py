@@ -13,7 +13,7 @@ from django.test import TestCase, TransactionTestCase, override_settings
 from apps.voting import vote_extraction
 from apps.voting.hybrid_backlog import clean_backlog
 from apps.voting.hybrid_matching import catalogue_match
-from apps.voting.models import ChartShow, CleanedSong, CleanedSongTally, LearnedAlias, PendingNewSong, RawVote
+from apps.voting.models import ChartShow, CleanedSong, CleanedSongTally, LearnedAlias, PendingNewSong, RawVote, SongAlias
 from apps.voting.pipeline import process_vote, review_song
 from apps.voting.services import VotingService
 
@@ -65,7 +65,7 @@ class HybridTests(TestCase):
         self.song("Second")
         for listener in ("two", "three", "four"):
             vote = self.submit(listener, "Bright Horizon")
-            self.assertEqual(vote.hybrid_review.reason, "ambiguous")
+            self.assertEqual(vote.hybrid_review.reason, "ambiguous_title_only")
         self.assertEqual(clean_backlog(STATION, apply=True)["due"], 0)
         self.choose.assert_not_called()
         self.assertFalse(PendingNewSong.objects.exclude(proposal=None).exists())
@@ -154,7 +154,42 @@ class HybridTests(TestCase):
             self.assertIsNone(catalogue_match("Meridien", song.title, [song])[0])
         self.assertIsNone(catalogue_match(song.artist, song.title + " Live", [song])[0])
         other = self.song("Meridienn")
-        self.assertEqual(catalogue_match("Meridien", song.title, [song, other])[1], "ambiguous")
+        self.assertEqual(catalogue_match("Meridien", song.title, [song, other])[1], "ambiguous_fuzzy_pair")
+
+    def test_replay_breaks_close_scores_with_exact_title_and_literal_artist_typo(self):
+        target = self.song()
+        self.song("Meridienn", "Bright Horizone")
+        VotingService("telegram", "one", STATION).handle_incoming_text("Meridien - Bright Horizon")
+        vote = RawVote.objects.latest("pk")
+        RawVote.objects.filter(pk=vote.pk).update(ai_status="review")
+        PendingNewSong.objects.create(vote=vote, reason="ambiguous", catalogue_revision="old-matcher")
+        summary = clean_backlog(STATION, apply=True)
+        self.assertEqual(summary["approved_by_exact_field"], 1)
+        self.assertEqual(summary["receipts_after"], 0)
+        self.assertEqual(CleanedSongTally.objects.get(cleaned_song=target).count, 1)
+        self.assertEqual(vote.matching_diagnostic.decision_reason, "fuzzy_exact_field")
+        self.assertEqual(clean_backlog(STATION, apply=True)["due"], 0)
+
+    def test_conflicting_exact_credits_stay_in_review(self):
+        self.song()
+        self.song("Meridien", "Bright Horizonn")
+        vote = self.submit("one", "Meridian - Bright Horizonn")
+        self.assertEqual(vote.ai_status, "review")
+        self.assertEqual(vote.hybrid_review.reason, "ambiguous_fuzzy_pair")
+        self.assertFalse(CleanedSongTally.objects.exists())
+
+    def test_approved_catalogue_alias_can_veto_title_typo_tiebreak(self):
+        target = self.song()
+        other = self.song("Meridien", "Bright Horizone")
+        phrase = "Meridian - Bright Horizonn"
+        alias = SongAlias.objects.create(song=other, station=STATION, kind="full", value=phrase, is_approved=True)
+        vote = self.submit("one", phrase)
+        self.assertEqual(vote.ai_status, "review")
+        self.assertEqual(vote.hybrid_review.reason, "conflicting_catalogue_alias")
+        self.assertFalse(CleanedSongTally.objects.exists())
+        alias.delete()
+        self.assertEqual(clean_backlog(STATION, apply=True)["approved_by_exact_field"], 1)
+        self.assertEqual(CleanedSongTally.objects.get(cleaned_song=target).count, 1)
 
 
 @override_settings(OPENAI_API_KEY="mock-only")

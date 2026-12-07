@@ -76,7 +76,7 @@ def promote(proposal_id):
             # Every spelling must still indicate this identity after any concurrent catalogue changes.
             readings = [catalogue_match(a, t, songs) for a, t in proposal.evidence.filter(
                 vote__ai_status="review").values_list("artist_name", "song_title").distinct()]
-            if any(other != target or r == "ambiguous" for other, r in readings):
+            if any(other != target or r.startswith("ambiguous_") for other, r in readings):
                 target = None
             elif reason == "unseen_pair":
                 target = create_recording(proposal, artist, title)
