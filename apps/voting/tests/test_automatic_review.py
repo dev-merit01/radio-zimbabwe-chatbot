@@ -148,3 +148,17 @@ class AutomaticReviewTests(TestCase):
         self.assertEqual(other.ai_status, "review")
         self.assertEqual(MatchKeyMapping.objects.get(station=self.station, match_key=first.match_key).cleaned_song, self.song)
         self.assertNotEqual(first.match_key, other.match_key)
+
+    def test_mixed_pending_group_can_supply_three_independent_artist_title_credits(self):
+        from apps.voting.ballot_review import review_ballots, submitted_pair
+        from apps.voting.models import ChartShow
+        self.assertEqual(submitted_pair("River Band_Southern Lights"), ("River Band", "Southern Lights"))
+        show = ChartShow.objects.create(station=self.station, name="Requests")
+        for user in ("one", "two", "three"):
+            first = self.ballot("River Band - Southern Lights", user, show)
+        unrelated = self.ballot("Different Band - Other Song", "four", show)
+        RawVote.objects.filter(pk=unrelated.pk).update(match_key=first.match_key)
+        totals, _ = review_ballots()
+        self.assertEqual((totals["new_recordings"], totals["approved"], totals["errors"]), (1, 3, 0))
+        unrelated.refresh_from_db()
+        self.assertEqual(unrelated.ai_status, "review")

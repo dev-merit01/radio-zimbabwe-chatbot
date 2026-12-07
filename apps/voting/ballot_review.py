@@ -1,4 +1,5 @@
 """Radio Zimbabwe ballot reconciliation. Originals, show attribution and chart history remain auditable."""
+import logging
 import re
 from collections import Counter, defaultdict
 from functools import lru_cache
@@ -21,6 +22,10 @@ def submitted_pair(text):
     """Require an explicit credit for a listener-supported addition."""
     if any(mark in text for mark in ("#", ";", "\r", "\n", ",")):
         return None
+    if "_" in text and not re.search(r"[-–—|]", text):
+        pieces = re.split(r"_+", text.strip())
+        if len(pieces) == 2 and all(piece.strip() for piece in pieces):
+            text = " - ".join(pieces)
     text = re.sub(r"^\s*[1-5]\s*[.):]\s*", "", text.replace("_", " ").strip())
     parts = parse_vote_input(text)
     if not parts or not parts[0]:
@@ -102,14 +107,29 @@ def verify_supported(pair, ids):
             return False
         if ReviewAudit.objects.filter(station=STATION, actor__isnull=False, details__before__id=song.pk).exists():
             return False
+        unanimous = True
         for m in song.match_keys.select_related("cleaned_song"):
             if m.station != STATION or not guarded(m, RawVote(station=STATION, match_key=m.match_key)):
                 return False
             for raw in RawVote.objects.filter(station=STATION, match_key=m.match_key).values_list("raw_input", flat=True):
                 parts = submitted_pair(raw)
                 if not parts or tuple(map(key, parts)) != identity:
-                    return False
-        review_song(STATION, None, song.pk, "verified", station_only=True, automatic_source="three_listeners")
+                    unanimous = False
+        if unanimous:
+            review_song(STATION, None, song.pk, "verified", station_only=True, automatic_source="three_listeners")
+        else:
+            # Keep disputed ballots on their provisional ID. Free the verified
+            # display name without changing the pending artist, title or tally.
+            prior_name = song.canonical_name
+            song.canonical_name = f"{prior_name[:470]} [review {song.pk}]"
+            if CleanedSong.objects.filter(station=STATION, canonical_name=song.canonical_name).exists():
+                return False
+            song.save(update_fields=["canonical_name"])
+            ReviewAudit.objects.create(station=STATION, action="separate_pending_credit", details={
+                "provisional_id": song.pk, "previous_name": prior_name,
+            })
+            song = CleanedSong.objects.create(station=STATION, artist=artist, title=title,
+                                              canonical_name=canonical, status="verified")
     else:
         song = CleanedSong.objects.create(station=STATION, artist=artist, title=title,
                                           canonical_name=canonical, status="verified")
@@ -131,7 +151,8 @@ def select_target(vote, directory, aliases, peers, reading):
 
 @transaction.atomic
 def reconcile_key(match_key, peers):
-    locked_station()
+    lock_catalogue(STATION)
+    lock_station(STATION)
     votes = list(RawVote.objects.filter(station=STATION, match_key=match_key, ai_status="review")
                  .select_related("chart_show").order_by("pk"))
     if not votes:
@@ -221,8 +242,14 @@ def review_ballots(*, preview=False):
         totals["possible_new_groups"] = sum(len(ids) >= 3 for ids in support.values())
         return totals, {}
     for identity, ids in support.items():
-        if len(ids) >= 3 and identity[::-1] not in support and verify_supported(spellings[identity], ids):
-            totals["new_recordings"] += 1
+        if len(ids) < 3 or len(support.get(identity[::-1], ())) >= 3:
+            continue
+        try:
+            if verify_supported(spellings[identity], ids):
+                totals["new_recordings"] += 1
+        except Exception:
+            logging.getLogger(__name__).exception("Listener consensus deferred for vote_id=%d", ids[0])
+            totals["errors"] += 1
     directory = RecordingDirectory.for_station(STATION)
     reading = lru_cache(maxsize=None)(directory.ranked_reading)
     peers = catalogue_stations(STATION)
@@ -230,7 +257,11 @@ def review_ballots(*, preview=False):
         reviewed_identity__isnull=False, song__status="verified").values_list("normalised", flat=True))
     keys = {match for _, match, raw in initial if normalise(raw) in aliases or reading(raw)[0]}
     for match in sorted(keys):
-        reconcile_key(match, peers)
+        try:
+            reconcile_key(match, peers)
+        except Exception:
+            logging.getLogger(__name__).exception("Ballot reconciliation deferred for station=%s", STATION)
+            totals["errors"] += 1
     shows = Counter()
     for status, code in RawVote.objects.filter(pk__in=[pk for pk, _, _ in initial]).values_list("ai_status","chart_show__code"):
         totals[status] += 1

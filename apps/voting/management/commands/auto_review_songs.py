@@ -35,7 +35,7 @@ class Command(BaseCommand):
                     if current != signature or time.monotonic() - last_pass >= 6 * 3600:
                         ballot_totals, shows = review_ballots()
                         self.stdout.write(f"Ballot review station={STATION} outcomes={dict(ballot_totals)} shows={shows}")
-                        signature = current
+                        signature = None if ballot_totals["errors"] else current
                         last_pass = time.monotonic()
                     totals = Counter()
                     while True:
