@@ -193,15 +193,17 @@ def overview(request):
 def songs(request):
     station = get_active_station(request)
     status = request.GET.get("status", "pending")
+    if status == "unidentified":  # Older desktop clients used this filter.
+        status = "pending"
     shared = verified_songs(station)
     qs = CleanedSong.objects.filter(Q(pk__in=shared.values("pk")) | Q(station=station) & ~Q(status="verified"))
     if not request.user.is_superuser:
         # Presenters may choose from a shared verified catalogue, not review
         # other programmes' unverified songs.
-        if status in {"pending", "unidentified", "rejected"}:
+        if status in {"pending", "rejected"}:
             return JsonResponse({"error": "Catalogue review is restricted to administrators."}, status=403)
         qs = qs.filter(status="verified")
-    if status in {"pending", "unidentified", "verified", "rejected"}:
+    if status in {"pending", "verified", "rejected"}:
         qs = qs.filter(status=status)
     years = list(catalogue_year_options(qs)) if request.GET.get("years") == "1" else []
     year = request.GET.get("year")
@@ -222,8 +224,6 @@ def songs(request):
         {
             **meta,
             "years": years,
-            "unidentified": (CleanedSong.objects.filter(station=station, status="unidentified").count()
-                             if request.user.is_superuser and status in {"pending", "unidentified"} else 0),
             "items": [
                 {
                     "id": s.id,

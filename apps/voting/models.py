@@ -605,7 +605,6 @@ class CleanedSong(models.Model):
 
     STATUS_CHOICES = (
         ("pending", "Pending Review"),
-        ("unidentified", "Automatically checked · no confirmed recording"),
         ("verified", "Verified"),
         ("rejected", "Rejected"),
     )
