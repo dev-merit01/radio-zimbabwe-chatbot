@@ -43,6 +43,10 @@ def main():
                 [sys.executable, "-u", "manage.py", "run_vote_worker", "--queue", queue],
                 stdout=None, stderr=None,
             ))
+        if "matching" in queues:
+            children.append(subprocess.Popen(
+                [sys.executable, "-u", "manage.py", "auto_review_songs", "--watch"],
+            ))
         while True:
             if any(proc.poll() is not None for proc in children):
                 stop()

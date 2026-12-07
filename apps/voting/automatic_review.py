@@ -1,0 +1,114 @@
+"""Adjudicate Radio Zimbabwe's pending catalogue groups under the voting locks."""
+import logging
+from collections import Counter
+from datetime import timedelta
+
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from .adaptive_learning import can_assign_key
+from .catalogue_matching import normalise
+from .models import CleanedSong, MatchKeyMapping, RawVote, ReviewAudit, SongAlias
+from .pipeline import lock_station, review_song
+from .recording_directory import RecordingDirectory, key
+from .shared_catalogue import catalogue_stations, lock_catalogue
+
+STATION = "radio_zimbabwe"
+OPEN = ("pending", "unidentified")
+
+
+def hold(song, reason, *, protected=False):
+    next_check = timezone.now() + timedelta(hours=6)
+    status = song.status if protected else "unidentified"
+    if song.status != status or song.auto_review_reason != reason:
+        ReviewAudit.objects.create(station=song.station, action="auto_song_review", details={
+            "song_id": song.pk, "outcome": status, "reason": reason,
+        })
+    CleanedSong.objects.filter(pk=song.pk).update(status=status, auto_review_reason=reason,
+                                                 auto_review_after=next_check)
+    return reason, 0
+
+
+@transaction.atomic
+def decide(song_id):
+    lock_catalogue(STATION)
+    for slug in sorted(catalogue_stations(STATION)):
+        lock_station(slug)
+    now = timezone.now()
+    song = CleanedSong.objects.select_for_update().filter(station=STATION, pk=song_id, status__in=OPEN).filter(
+        Q(auto_review_after__isnull=True) | Q(auto_review_after__lte=now)
+    ).first()
+    if not song:
+        return "already_processed", 0
+    if (song.candidate_editions.exists() or song.match_keys.exclude(station=STATION).exists()
+            or ReviewAudit.objects.filter(station=STATION, actor__isnull=False,
+                                          details__before__id=song.pk).exists()):
+        return hold(song, "protected_record", protected=True)
+    directory = RecordingDirectory.for_station(STATION)
+    identity = directory.from_song(song)
+    if not identity:
+        return hold(song, "no_unique_recording")
+    artist, title = directory.names[identity]
+    peers = catalogue_stations(STATION)
+    copies = CleanedSong.objects.filter(station__in=peers, status="verified",
+                                       artist__iexact=artist, title__iexact=title)
+    local = list(copies.filter(station=STATION)[:2])
+    choices = local or list(copies[:2])
+    if len(choices) > 1 or len(directory.ids.get(identity, ())) > 1:
+        return hold(song, "competing_catalogue_ids")
+    target = choices[0] if choices else None
+    if directory.ids.get(identity) and (not target or target.pk not in directory.ids[identity]):
+        return hold(song, "catalogue_changed")
+    if target and MatchKeyMapping.objects.filter(station=STATION, cleaned_song__in=copies).exclude(
+        cleaned_song=target,
+    ).exists():
+        return hold(song, "conflicting_station_copy")
+    mappings = list(song.match_keys.filter(station=STATION).select_related("cleaned_song"))
+    votes = RawVote.objects.filter(station=STATION, match_key__in=[m.match_key for m in mappings])
+    submissions = votes.order_by().values_list("raw_input", flat=True).distinct()
+    alias_keys = {normalise(title), normalise(song.title), normalise(song.canonical_name)}
+    for text in submissions:
+        if directory.from_text(text) != identity:
+            return hold(song, "conflicting_ballot_text")
+        alias_keys.add(normalise(text))
+    if SongAlias.objects.filter(station__in=peers, is_approved=True, song__status="verified",
+                                kind__in=("full", "title"), normalised__in=alias_keys).exclude(song__in=copies).exists():
+        return hold(song, "conflicting_catalogue_alias")
+    for mapping in mappings:
+        witness = RawVote(station=STATION, match_key=mapping.match_key)
+        if not can_assign_key(witness, mapping):
+            return hold(song, "protected_history", protected=True)
+    source = "verified_catalogue" if target else "published_chart"
+    if not target and CleanedSong.objects.filter(
+        station__in=peers, status="rejected", artist__iexact=artist, title__iexact=title,
+    ).exists():
+        return hold(song, "previously_rejected_recording", protected=True)
+    if not target and (key(song.artist), key(song.title)) != identity:
+        canonical = f"{artist} - {title}"
+        if CleanedSong.objects.filter(station=STATION, canonical_name__iexact=canonical).exists():
+            return hold(song, "catalogue_name_in_use")
+        target = CleanedSong.objects.create(station=STATION, artist=artist, title=title,
+                                            canonical_name=canonical, status="verified")
+    action = "merge" if target else "verified"
+    approved = review_song(STATION, None, song.pk, action, target.pk if target else None,
+                           station_only=True, automatic_source=source)
+    return action, approved
+
+
+def run_batch(limit=25):
+    now = timezone.now()
+    queue = CleanedSong.objects.filter(station=STATION, status__in=OPEN).filter(
+        Q(auto_review_after__isnull=True) | Q(auto_review_after__lte=now))
+    ids = list(queue.order_by("pk").values_list("pk", flat=True)[:limit])
+    results = Counter()
+    for song_id in ids:
+        try:
+            result, approved = decide(song_id)
+        except Exception:
+            logging.getLogger(__name__).exception("Song review retry station=%s song_id=%d", STATION, song_id)
+            queue.filter(pk=song_id).update(auto_review_after=now + timedelta(minutes=5))
+            result, approved = "retry_error", 0
+        results[result] += 1
+        results["votes_approved"] += approved
+    return len(ids), results

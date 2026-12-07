@@ -605,6 +605,7 @@ class CleanedSong(models.Model):
 
     STATUS_CHOICES = (
         ("pending", "Pending Review"),
+        ("unidentified", "Automatically checked · no confirmed recording"),
         ("verified", "Verified"),
         ("rejected", "Rejected"),
     )
@@ -629,6 +630,9 @@ class CleanedSong(models.Model):
 
     # Status
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="pending")
+
+    auto_review_after = models.DateTimeField(null=True, blank=True)
+    auto_review_reason = models.CharField(max_length=64, blank=True, default="", db_default="")
 
     # Optional Spotify enrichment
     spotify_track_id = models.CharField(max_length=64, blank=True, null=True)

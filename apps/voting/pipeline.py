@@ -303,13 +303,13 @@ def process_vote(vote):
 
 def unresolved_mapping(mapping):
     """Only untouched machine-created pending entries may be reconsidered."""
-    if not mapping or mapping.cleaned_song.status != "pending":
+    if not mapping or mapping.cleaned_song.status not in ("pending", "unidentified"):
         return False
     from django.db.models import Q
     song_id = mapping.cleaned_song_id
     reviewed = ReviewAudit.objects.filter(station=mapping.station).filter(
         Q(details__before__id=song_id) | Q(details__song_id=song_id)
-    ).exclude(action__in=("auto_match", "ai_remap"))
+    ).exclude(action__in=("auto_match", "ai_remap", "auto_song_review"))
     return not reviewed.exists() and not RawVote.objects.filter(
         station=mapping.station, match_key=mapping.match_key,
         ai_status__in=("approved", "legacy"),
@@ -603,7 +603,7 @@ def process_vote_with_ai(vote):
 
 def review_song(
     station, actor, song_id, action, target_id=None, artist=None, title=None,
-    *, station_only=False,
+    *, station_only=False, automatic_source=None,
 ):
     from .models import EditionCandidate
 
@@ -616,7 +616,7 @@ def review_song(
         if station_only:
             if action not in {"edit", "verified", "rejected", "merge"}:
                 raise ValueError("Unknown station song action.")
-            statuses = ("pending",) if action == "verified" else ("pending", "verified")
+            statuses = ("pending", "unidentified") if action == "verified" else ("pending", "unidentified", "verified")
             song = CleanedSong.objects.get(pk=song_id, station=station, status__in=statuses)
             if (
                 MatchKeyMapping.objects.filter(cleaned_song=song).exclude(station=station).exists()
@@ -663,7 +663,7 @@ def review_song(
         previous_identity = (song.artist, song.title)
         if action == "merge":
             target = CleanedSong.objects.get(
-                pk=target_id, station__in=write_stations, status="verified"
+                pk=target_id, station__in=peers if automatic_source else write_stations, status="verified"
             )
             if target.pk in recording_ids:
                 raise ValueError("Choose a different target song.")
@@ -701,6 +701,8 @@ def review_song(
             song.canonical_name = f"{song.artist} - {song.title}"
         else:
             raise ValueError("Unknown review action.")
+        song.auto_review_after = None
+        song.auto_review_reason = ""
         song.save()
         siblings = CleanedSong.objects.filter(pk__in=recording_ids).exclude(pk=song.pk)
         if action == "edit":
@@ -715,7 +717,7 @@ def review_song(
             SongAlias.objects.filter(
                 song_id__in=recording_ids, reviewed_identity__isnull=False,
             ).update(reviewed_identity=None)
-        if action in {"verified", "merge"} or (
+        if (not automatic_source and action in {"verified", "merge"}) or (
             edited_recording and song.status == "verified" and settings.ADAPTIVE_VOTE_LEARNING
         ):
             from .adaptive_learning import remember_reviewed_votes
@@ -746,6 +748,7 @@ def review_song(
                 "before": before,
                 "after": {"name": song.canonical_name, "status": song.status},
                 "target_id": target_id,
+                **({"automatic_source": automatic_source, "votes_approved": resolved} if automatic_source else {}),
             },
         )
         return resolved
