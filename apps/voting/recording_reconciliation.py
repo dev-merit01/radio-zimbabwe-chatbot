@@ -1,5 +1,6 @@
 """Consolidate recording IDs inside one station without rewriting archive snapshots."""
 from collections import Counter, defaultdict
+import re
 
 from django.db import transaction
 from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
@@ -7,7 +8,8 @@ from django.db.models.functions import Coalesce
 
 from .adaptive_learning import approve_reviewed_group, can_assign_key
 from .confirmed_recordings import (
-    CONFIRMED, DAKA, DAKA_PATTERN, MUDODODO, NDAKAINAMATIRA, NETWORK_RECORDINGS, STATION,
+    CONFIRMED, DAKA, DAKA_PATTERN, MUDODODO, NATIONAL_FM, NATIONAL_YADEUKA, NATIONAL_YADEUKA_PATTERN,
+    NDAKAINAMATIRA, NETWORK_RECORDINGS, STATION,
     catalogue_confirmed_name, compact, confirmed_name, network_name,
 )
 from .models import (
@@ -27,6 +29,10 @@ def identity(song, station=STATION):
         return swapped
     if compact(song.artist) == compact(NDAKAINAMATIRA[0]) and "ndakainamatira" in compact(song.title):
         return NDAKAINAMATIRA
+    if station == NATIONAL_FM:
+        credit = "" if song.artist.casefold() in ("unknown artist", "") else song.artist
+        if re.fullmatch(NATIONAL_YADEUKA_PATTERN, f"{credit} {song.title}", re.IGNORECASE):
+            return NATIONAL_YADEUKA
     if station != STATION:
         return None if song.artist.casefold() in ("unknown artist", "") else (compact(song.artist), compact(song.title))
     if song.artist.casefold() in ("unknown artist", ""):
@@ -55,6 +61,20 @@ def canonical(station_songs, name, owner=STATION):
         target.artist, target.title, target.canonical_name, target.status = artist, title, label, "verified"
         target.save()
     return target
+
+
+def national_yadeuka_target(songs, local):
+    # Prefer the verified King Alpha row National FM is already counting, even if
+    # it belongs to a sister station in the shared catalogue.
+    artist, title = NATIONAL_YADEUKA
+    originals = [s for s in songs if s.status == "verified" and
+                 s.artist.casefold() == artist.casefold() and s.title.casefold() == title.casefold()]
+    if originals:
+        counted = set(MatchKeyMapping.objects.filter(
+            station=NATIONAL_FM, cleaned_song_id__in=[s.pk for s in originals]
+        ).values_list("cleaned_song_id", flat=True))
+        return min(originals, key=lambda s: (s.pk not in counted, s.station != NATIONAL_FM, s.pk))
+    return canonical(local, NATIONAL_YADEUKA, NATIONAL_FM)
 
 
 def repeat_approvals(target, station):
@@ -119,7 +139,10 @@ def reconcile_group(station, name, members, candidates):
              if identity(s, station) == name and (s.status == "verified" or (s.status == "pending" and s.station == station))]
     network = name in NETWORK_RECORDINGS
     named = station == STATION and name in CONFIRMED
-    if network:
+    national_yadeuka = station == NATIONAL_FM and name == NATIONAL_YADEUKA
+    if national_yadeuka:
+        target = national_yadeuka_target(songs, local)
+    elif network:
         owner = STATION if STATION in peers else min(peers)
         target = canonical(CleanedSong.objects.filter(station__in=peers), name, owner)
     elif named:
@@ -160,7 +183,7 @@ def reconcile_group(station, name, members, candidates):
         old_targets = set()
     keys = MatchKeyMapping.objects.filter(station=station, cleaned_song=target).values("match_key")
     votes = RawVote.objects.filter(station=station, match_key__in=keys, ai_status="review")
-    if network:
+    if network or national_yadeuka:
         votes = votes.none()  # These rules apply to selected listener receipts below.
     elif not named:
         # Only approve a generic recording when the entire listener expression
@@ -184,7 +207,7 @@ def reconcile_group(station, name, members, candidates):
     if any((sources - linked, moved, approved, duplicates, editions)):
         rebuild_tallies(station, song_ids={target.pk, *sources, *old_targets})
         ReviewAudit.objects.create(station=station, action="canonical_recording", details=result)
-    if network:
+    if network or national_yadeuka:
         result.update(reconcile_title_votes(station, name, target))
         result["duplicates"] += duplicates
     return result
@@ -200,7 +223,9 @@ def reconcile_mudododo():
 
 def reconcile_title_votes(station, name, target):
     StationRecordingRedirect.objects.filter(station=station, source=target).delete()
-    if name == DAKA:
+    if name == NATIONAL_YADEUKA:
+        expression = Q(raw_input__iregex=NATIONAL_YADEUKA_PATTERN)
+    elif name == DAKA:
         expression = Q(raw_input__iregex=DAKA_PATTERN) & ~Q(raw_input__icontains="ndakainamatira")
     elif name == NDAKAINAMATIRA:
         expression = Q(raw_input__icontains="ndakainamatira")
@@ -208,7 +233,7 @@ def reconcile_title_votes(station, name, target):
         expression = Q(raw_input__icontains=MUDODODO[1]) & ~Q(raw_input__icontains="ndakainamatira") & ~Q(raw_input__iregex=DAKA_PATTERN)
     matched = RawVote.objects.filter(expression, station=station)
     queue = matched.filter(ai_status="review")
-    receipts = matched.filter(ai_status__in=("review", "legacy", "approved", "duplicate")) if name in NETWORK_RECORDINGS else queue
+    receipts = matched.filter(ai_status__in=("review", "legacy", "approved", "duplicate")) if name in NETWORK_RECORDINGS or name == NATIONAL_YADEUKA else queue
     assigned_keys = MatchKeyMapping.objects.filter(station=station, cleaned_song=target).values("match_key")
     unassigned = receipts.exclude(match_key__in=assigned_keys)
     historical = unassigned.exclude(ai_status="review").count()
@@ -266,7 +291,8 @@ def reconcile_title_votes(station, name, target):
 
 def reconcile_recordings(station=STATION):
     results = {MUDODODO[1]: reconcile_mudododo()} if station == STATION else {}
-    confirmed = (*NETWORK_RECORDINGS, *(CONFIRMED if station == STATION else ()))
+    scoped = {STATION: CONFIRMED, NATIONAL_FM: (NATIONAL_YADEUKA,)}.get(station, ())
+    confirmed = (*NETWORK_RECORDINGS, *scoped)
     peers = catalogue_stations(station)
     groups = defaultdict(list)
     rows = CleanedSong.objects.filter(Q(station__in=peers, status="verified") | Q(station=station, status="pending"))
@@ -298,6 +324,6 @@ def reconcile_recordings(station=STATION):
         else:
             totals.update({k:v for k,v in result.items() if k != "target_id"})
     visible = Counter(identity(song, station) for song in verified_songs(station).only("artist", "title"))
-    for name in NETWORK_RECORDINGS:
+    for name in confirmed:
         results[name[1]]["visible_recordings"] = visible[name]
     return results, dict(totals)

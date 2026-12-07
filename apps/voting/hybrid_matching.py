@@ -14,7 +14,7 @@ from jellyfish import jaro_winkler_similarity
 from . import vote_extraction as llm
 from .adaptive_learning import apply_target_locked, hold_for_review
 from .catalogue_matching import normalise, phonetic_spelling, variants
-from .confirmed_recordings import MUDODODO, NETWORK_RECORDINGS, confirmed_name
+from .confirmed_recordings import MUDODODO, NATIONAL_YADEUKA, NETWORK_RECORDINGS, confirmed_name
 from .models import LearnedAlias, PendingNewSong, RawVote, SongProposal, VoteExtraction
 from .pipeline import lock_station
 from .services import parse_vote_input
@@ -83,8 +83,9 @@ def catalogue_match(artist, title, songs):
 
 def direct(vote, songs):
     name = confirmed_name(vote.raw_input, vote.station)
-    if name in NETWORK_RECORDINGS:
-        target = next((s for s in songs if (s.artist, s.title) == name), None)
+    if name in NETWORK_RECORDINGS or name == NATIONAL_YADEUKA:
+        target = next((s for s in songs if s.artist.casefold() == name[0].casefold()
+                       and s.title.casefold() == name[1].casefold()), None)
         return (target, "station_confirmed") if target else (None, "confirmed_recording_pending")
     if name == MUDODODO:
         # The station explicitly assigned every ballot containing this title, including older corrections.
