@@ -234,3 +234,39 @@ class RecordingReconciliationTests(TestCase):
             process_vote(RawVote.objects.latest("pk"))
         self.assertEqual(ranked_songs(show, today, today), [(alpha, 5)])
         self.assertEqual(reconcile_recordings(station)[0][title]["redirects"], 0)
+
+    def test_sister_station_merges_chart_spellings_and_keeps_review_evidence(self):
+        station = "power_fm"
+        show = ChartShow.objects.create(station=station, name="Listeners' chart")
+        official = self.song("Meridian", "Bright Horizon", station)
+        typo = self.song("Meridain", "Bright Horizon", station)
+        self.song("Meridian", "Bright Horizon Live", station)
+        self.song("Other Artist", "Bright Horizon", station)
+        day = timezone.localdate()
+        for i, song in enumerate((official, typo)):
+            VotingService("telegram", str(i), station).handle_incoming_text(song.canonical_name, chart_show=show)
+            v = RawVote.objects.latest("pk")
+            RawVote.objects.filter(pk=v.pk).update(ai_status="approved")
+            MatchKeyMapping.objects.create(station=station, match_key=v.match_key, cleaned_song=song)
+        pend = self.song("Unknown Artist", "Bright Horizon", station, status="pending")
+        anchor = self.song("Newcomer", "Mountain Sunrise", station, status="pending")
+        alternate = self.song("Newcommer", "Mountain Sunrise", station, status="pending")
+        MatchKeyMapping.objects.create(station=station, match_key="new-key", cleaned_song=alternate)
+        totals = reconcile_recordings(station)[1]
+        self.assertEqual(counts_for_show(show, day, day), {official.pk: 2})
+        self.assertEqual(totals["referenced_copies_merged"], 1)
+        self.assertEqual(totals["pending_copies_merged"], 1)
+        pend.refresh_from_db()
+        self.assertEqual(pend.status, "pending")
+        self.assertEqual(MatchKeyMapping.objects.get(match_key="new-key").cleaned_song, anchor)
+        self.assertNotIn("referenced_copies_merged", reconcile_recordings(station)[1])
+        self.assertTrue(verified_songs("national_fm").filter(pk=typo.pk).exists())
+        self.assertEqual(RawVote.objects.count(), 2)
+
+    def test_different_versions_and_competing_chains_are_held_apart(self):
+        station = "central_radio"
+        titles = ["Northern Lights", "Northerr Lights", "Northetr Lights", "Northern Lights 2"]
+        songs = [self.song("Meridian", title, station) for title in titles]
+        reconcile_recordings(station)
+        ids = set(verified_songs(station).values_list("pk", flat=True))
+        self.assertTrue(all(song.pk in ids for song in songs))

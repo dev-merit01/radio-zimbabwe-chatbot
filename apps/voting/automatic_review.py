@@ -126,7 +126,7 @@ def metadata_only(station):
 
 
 def review_metadata(song, stamp, force=False):
-    from .hybrid_matching import catalogue_match, digest, direct, directory, entities, revision
+    from .hybrid_matching import digest, direct, directory, entities, match_ballot, revision
 
     raw = song.title if normalise(song.artist) in ("", "unknown", "unknown artist") else f"{song.artist} - {song.title}"
     signature = digest([stamp, raw])
@@ -147,7 +147,7 @@ def review_metadata(song, stamp, force=False):
         songs = directory(song.station)
         target, reason = direct(witness, songs)
         if not reason:
-            target, reason = catalogue_match(artist, title, songs)
+            target, reason = match_ballot(witness, artist, title, songs)
         if target and not current.candidate_editions.exists() and not ReviewAudit.objects.filter(
             station=song.station, actor__isnull=False, details__before__id=song.pk,
         ).exists() and all(m.station == song.station and can_assign_key(

@@ -204,3 +204,26 @@ class ParallelBacklogTests(TransactionTestCase):
             self.assertEqual(result["receipts_after"], 0)
             self.assertEqual(extract.call_count, 4)
             self.assertEqual(clean_backlog(STATION, apply=True)["due"], 0)
+
+
+@override_settings(HYBRID_VOTE_MATCHING=True, AI_ALL_VOTES=True, ADAPTIVE_VOTE_LEARNING=True)
+class StationBacklogTests(TestCase):
+    def test_locked_shortlist_disambiguates_title_only_for_the_receiving_show(self):
+        from apps.voting.models import EditionCandidate, EligibleEdition, MatchKeyMapping
+        from django.utils import timezone
+
+        station = "khulumani_fm"
+        show = ChartShow.objects.create(station=station, name="Chart", eligibility_enforced=True)
+        day = timezone.localdate()
+        edition = EligibleEdition.objects.create(station=station, chart_show=show, chart_date=day,
+                                                 voting_start=day, voting_end=day, status="locked")
+        songs = [CleanedSong.objects.create(station=station, artist=a, title="Eastern Sky", status="verified")
+                 for a in ("First Artist", "Second Artist")]
+        VotingService("telegram", "one", station).handle_incoming_text("Eastern Sky", chart_show=show)
+        RawVote.objects.filter(station=station).update(ai_status="review")
+        with patch("apps.voting.vote_extraction.extract_vote", return_value=(None, "Eastern Sky")) as parser:
+            self.assertEqual(clean_backlog(station, apply=True)["receipts_after"], 1)
+            EditionCandidate.objects.create(edition=edition, song=songs[1])
+            self.assertEqual(clean_backlog(station, apply=True)["approved"], 1)
+            parser.assert_called_once()
+        self.assertEqual(MatchKeyMapping.objects.get(station=station).cleaned_song, songs[1])

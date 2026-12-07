@@ -15,6 +15,7 @@ from .confirmed_recordings import (
 from .models import (
     CleanedSong, EditionCandidate, LearnedAlias, MatchKeyMapping, RawSongTally, RawVote, ReviewAudit, StationRecordingRedirect,
 )
+from .recording_duplicates import documented_spelling, recording_groups
 from .pipeline import lock_station, rebuild_tallies
 from .shared_catalogue import catalogue_stations, lock_catalogue, verified_songs
 from .station_vote_policy import voting_rules_for_station
@@ -131,12 +132,12 @@ def map_confirmed_receipts(target, name, candidates):
 
 
 @transaction.atomic
-def reconcile_group(station, name, members, candidates):
+def reconcile_group(station, name, members, candidates, *, preferred=None):
     lock_review(station)
     peers = catalogue_stations(station)
     local = CleanedSong.objects.filter(station=station)
     songs = [s for s in CleanedSong.objects.filter(pk__in=members, station__in=peers).order_by("pk")
-             if identity(s, station) == name and (s.status == "verified" or (s.status == "pending" and s.station == station))]
+             if (preferred is not None or identity(s, station) == name) and (s.status == "verified" or (s.status in ("pending", "unidentified") and s.station == station))]
     network = name in NETWORK_RECORDINGS
     named = station == STATION and name in CONFIRMED
     national_yadeuka = station == NATIONAL_FM and name == NATIONAL_YADEUKA
@@ -154,7 +155,7 @@ def reconcile_group(station, name, members, candidates):
         if station == STATION and name == tuple(map(compact, MUDODODO)):
             target = canonical(local, MUDODODO)
         else:
-            target = min(verified, key=lambda s: (s.station != station, s.pk))
+            target = next(s for s in verified if s.pk == preferred)
     sources = {s.pk for s in songs if s.pk != target.pk}
     aliases = StationRecordingRedirect.objects.filter(station=station)
     aliases.filter(source=target).delete()
@@ -172,7 +173,7 @@ def reconcile_group(station, name, members, candidates):
     EditionCandidate.objects.bulk_create([EditionCandidate(edition_id=e, song=target) for e in editions],
                                         ignore_conflicts=True)
     entries.delete()
-    local.filter(pk__in=sources, status="pending").update(status="rejected")
+    local.filter(pk__in=sources, status__in=("pending", "unidentified")).update(status="rejected")
     if named:
         # Include old targets in reconciliation when a confirmed phrase corrects a wrong mapping.
         review_keys = {k for k, raw in candidates if confirmed_name(raw) == name}
@@ -189,7 +190,8 @@ def reconcile_group(station, name, members, candidates):
         # Only approve a generic recording when the entire listener expression
         # supplies its artist and title; ambiguous title-only ballots use normal review.
         allowed = [raw for raw in votes.order_by().values_list("raw_input", flat=True).distinct()
-                   if compact(raw.replace(" - ", " ")) in {name[0]+name[1], name[1]+name[0]}]
+                   if compact(raw.replace(" - ", " ")) in {compact(target.artist + target.title),
+                                                           compact(target.title + target.artist)}]
         votes = votes.filter(raw_input__in=allowed)
     remaining_before = votes.count()
     duplicates = repeat_approvals(target, station) if moved or sources - linked else 0
@@ -293,37 +295,112 @@ def reconcile_recordings(station=STATION):
     results = {MUDODODO[1]: reconcile_mudododo()} if station == STATION else {}
     scoped = {STATION: CONFIRMED, NATIONAL_FM: (NATIONAL_YADEUKA,)}.get(station, ())
     confirmed = (*NETWORK_RECORDINGS, *scoped)
-    peers = catalogue_stations(station)
-    groups = defaultdict(list)
-    rows = CleanedSong.objects.filter(Q(station__in=peers, status="verified") | Q(station=station, status="pending"))
-    for song in rows.only("pk", "artist", "title", "station", "status"):
-        group = identity(song, station)
-        if group:
-            groups[group].append(song)
     candidates = list(RawVote.objects.filter(station=station, ai_status="review").order_by()
                       .values_list("match_key", "raw_input").distinct())
-    referenced = set(MatchKeyMapping.objects.filter(station=station).order_by()
-                     .values_list("cleaned_song_id", flat=True).distinct())
-    referenced.update(EditionCandidate.objects.filter(edition__station=station).order_by()
-                      .values_list("song_id", flat=True).distinct())
-    totals = Counter()
-    for name in (*confirmed, *(k for k in groups if k not in confirmed)):
-        songs = groups[name]
-        if name not in confirmed:
-            if len(songs) < 2 or not any(s.status == "verified" for s in songs):
-                continue
-            # Identical shared station copies already have a local representative.
-            if (len({(s.artist.casefold(), s.title.casefold()) for s in songs}) == 1 and
-                    len({s.station for s in songs}) == len(songs) and all(s.status == "verified" for s in songs)):
-                preferred = min(songs, key=lambda s: (s.station != station, s.pk))
-                if not any(s.pk in referenced and s.pk != preferred.pk for s in songs):
-                    continue
-        result = reconcile_group(station, name, [s.pk for s in songs], candidates)
+    rows = CleanedSong.objects.filter(Q(station__in=catalogue_stations(station), status="verified") |
+                                     Q(station=station, status__in=("pending", "unidentified")))
+    named_members = defaultdict(list)
+    for song in rows.only("artist", "title"):
+        name = identity(song, station)
         if name in confirmed:
-            results[name[1]] = result
-        else:
-            totals.update({k:v for k,v in result.items() if k != "target_id"})
+            named_members[name].append(song.pk)
+    for name in confirmed:
+        members = named_members[name]
+        results[name[1]] = reconcile_group(station, name, members, candidates)
+    totals = reconcile_ordinary(station, rows, confirmed, candidates)
     visible = Counter(identity(song, station) for song in verified_songs(station).only("artist", "title"))
     for name in confirmed:
         results[name[1]]["visible_recordings"] = visible[name]
     return results, dict(totals)
+
+
+@transaction.atomic
+def reconcile_ordinary(station, rows, confirmed, candidates):
+    # All uniqueness decisions and subsequent moves use the same locked catalogue.
+    lock_review(station)
+    CleanedSong.objects.filter(station=station, status="unidentified").update(status="pending")
+    groups, unknown, reserved = defaultdict(list), [], []
+    redirects = dict(StationRecordingRedirect.objects.filter(station=station).values_list("source_id", "target_id"))
+    mapped = set(MatchKeyMapping.objects.filter(station=station).values_list("cleaned_song_id", flat=True))
+    listed = set(EditionCandidate.objects.filter(edition__station=station).values_list("song_id", flat=True))
+    for song in rows.only("artist", "title", "status", "station", "spotify_track_id").order_by("pk"):
+        name = identity(song, station)
+        if name in confirmed:
+            reserved.append(song)
+            continue
+        if not name or compact(song.artist) in ("unknown", "unknownartist", "variousartists"):
+            if compact(song.artist) != "variousartists":
+                unknown.append(song)
+        else:
+            groups[name].append(song)
+    totals = Counter()
+    for songs in recording_groups(groups, unknown, reserved):
+        if len(songs) < 2 or len({s.spotify_track_id for s in songs if s.spotify_track_id}) > 1:
+            continue
+        verified = [s for s in songs if s.status == "verified" and
+                    compact(s.artist) not in ("", "unknown", "unknownartist") and s.pk not in redirects]
+        if not verified:
+            # New-song spellings share one review row. Keep the individual
+            # receipts pending for the independent-listener rule.
+            if all(s.station == station and s.status in ("pending", "unidentified") for s in songs):
+                totals.update(merge_pending_rows(station, songs))
+            continue
+
+        def priority(song):
+            documented = documented_spelling(song)
+            official = documented and (song.artist.casefold(), song.title.casefold()) == tuple(x.casefold() for x in documented)
+            return (bool(documented and not official), song.pk not in listed, song.pk not in mapped,
+                    song.station != station, song.pk)
+        target = min(verified, key=priority)
+        sources = [s for s in songs if s != target and redirects.get(s.pk, target.pk) == target.pk]
+        # A pending row can carry imported totals or a prior human decision.
+        # A spelling resemblance alone cannot transfer that history.
+        sources = [s for s in sources if s.status == "verified" or movable_pending(station, {s.pk})]
+        # Identical copies owned by different stations already display as one.
+        # If the referenced ID is a foreign copy, any preferred local copy must
+        # be redirected too so directory_for() and the chart return the same ID.
+        if all(s.status == "verified" and (s.artist.casefold(), s.title.casefold()) ==
+               (target.artist.casefold(), target.title.casefold()) for s in sources):
+            default = min(verified, key=lambda s: (s.station != station, s.pk))
+            if (target == default and len({s.station for s in [target, *sources]}) == len(sources) + 1
+                    and all(s.pk not in listed and s.pk not in mapped for s in sources)):
+                continue
+        if not any(redirects.get(s.pk) != target.pk or s.pk in mapped or s.pk in listed or
+                   s.status != "verified" for s in sources):
+            continue
+        result = reconcile_group(station, identity(target, station), [target.pk, *(s.pk for s in sources)],
+                                 candidates, preferred=target.pk)
+        totals.update({k: v for k, v in result.items() if k != "target_id"})
+        totals["referenced_copies_merged"] += sum(s.pk in mapped or s.pk in listed for s in sources)
+    hidden = StationRecordingRedirect.objects.filter(station=station).values("source_id")
+    totals["redirected_chart_keys_after"] = MatchKeyMapping.objects.filter(
+        station=station, cleaned_song_id__in=hidden).count()
+    totals["redirected_shortlist_rows_after"] = EditionCandidate.objects.filter(
+        edition__station=station, song_id__in=hidden).count()
+    return totals
+
+
+def movable_pending(station, ids):
+    rows = CleanedSong.objects.filter(pk__in=ids)
+    if (rows.filter(candidate_editions__isnull=False).exists() or
+            MatchKeyMapping.objects.filter(cleaned_song_id__in=ids).exclude(station=station).exists() or
+            ReviewAudit.objects.filter(station=station, actor__isnull=False, details__before__id__in=list(ids)).exists()):
+        return False
+    mappings = MatchKeyMapping.objects.filter(station=station, cleaned_song_id__in=ids).select_related("cleaned_song")
+    return all(can_assign_key(RawVote(station=station, match_key=m.match_key), m) for m in mappings)
+
+
+def merge_pending_rows(station, songs):
+    ids = {s.pk for s in songs}
+    if not movable_pending(station, ids):
+        return {}
+    rows = CleanedSong.objects.filter(pk__in=ids)
+    target = min(songs, key=lambda s: (s.status != "pending", s.pk))
+    sources = ids - {target.pk}
+    moved = MatchKeyMapping.objects.filter(station=station, cleaned_song_id__in=sources).update(cleaned_song=target)
+    rows.filter(pk__in=sources).update(status="rejected", auto_review_reason="duplicate_pending")
+    rows.filter(pk=target.pk, status="unidentified").update(status="pending")
+    ReviewAudit.objects.create(station=station, action="consolidate_pending", details={
+        "target_id": target.pk, "source_ids": sorted(sources), "mappings": moved,
+    })
+    return {"pending_copies_merged": len(sources)}

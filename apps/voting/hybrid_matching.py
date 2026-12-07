@@ -15,10 +15,11 @@ from . import vote_extraction as llm
 from .adaptive_learning import apply_target_locked, hold_for_review
 from .catalogue_matching import normalise, phonetic_spelling, variants
 from .confirmed_recordings import MUDODODO, NATIONAL_YADEUKA, NETWORK_RECORDINGS, confirmed_name
-from .models import LearnedAlias, PendingNewSong, RawVote, SongProposal, VoteExtraction
+from .freeform_matching import freeform_target
+from .models import EligibleEdition, LearnedAlias, PendingNewSong, RawVote, SongProposal, VoteExtraction
 from .pipeline import lock_station
 from .services import parse_vote_input
-from .shared_catalogue import lock_catalogue, verified_songs
+from .shared_catalogue import catalogue_stations, lock_catalogue, verified_songs
 
 
 def enabled(station):
@@ -40,7 +41,10 @@ def directory(station):
 
 def revision(station, songs):
     aliases = LearnedAlias.objects.filter(station=station).order_by("pk").values_list("raw_key", "recording_id")
-    return digest([llm.VERSION, settings.VOTE_EXTRACTION_MODEL,
+    editions = EligibleEdition.objects.filter(station=station, chart_show__eligibility_enforced=True, status="locked").order_by(
+        "pk", "candidates__song_id").values_list("chart_show_id", "voting_start", "voting_end", "candidates__song_id")
+    return digest(["station-review-2", llm.VERSION, settings.VOTE_EXTRACTION_MODEL,
+                   [(show, str(start), str(end), song) for show, start, end, song in editions],
                    [(s.pk, s.artist, s.title) for s in songs], list(aliases)])
 
 
@@ -79,6 +83,22 @@ def catalogue_match(artist, title, songs):
     if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < .035:
         return None, "ambiguous"
     return ranked[0][1], "fuzzy"
+
+
+def match_ballot(vote, artist, title, songs):
+    if any(key(s.title) == key(vote.raw_input) for s in songs):
+        artist, title = None, vote.raw_input
+    target, reason = catalogue_match(artist, title, songs)
+    if target is not None:
+        return target, reason
+    # Recover discarded word boundaries, reversed credits and unique eligible
+    # title readings using the listener's full submission and the show's shortlist.
+    literal, evidence = freeform_target(vote, catalogue_stations(vote.station))
+    if literal is not None:
+        return literal, evidence
+    if evidence in ("conflicting_station_copy", "conflicting_catalogue_alias", "ambiguous_catalogue_reading"):
+        return None, "ambiguous"
+    return None, reason
 
 
 def direct(vote, songs):
@@ -176,10 +196,7 @@ def resolve_vote(vote, expected="review", *, prepared=None):
                 # A human changed the alias while the vote was in flight.
                 reason, unavailable = "catalogue_changed", True
             else:
-                # An exact title typed by itself stays title-only even if a model supplies an artist.
-                if any(key(s.title) == key(current.raw_input) for s in songs):
-                    artist, title = None, current.raw_input
-                target, reason = catalogue_match(artist, title, songs)
+                target, reason = match_ballot(current, artist, title, songs)
         proposal = None
         if target:
             apply_target_locked(current, target, "hybrid", reason)
