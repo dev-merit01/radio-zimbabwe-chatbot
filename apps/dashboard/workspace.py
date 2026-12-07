@@ -130,7 +130,7 @@ def overview(request):
             } if request.user.is_superuser else {}),
             "listeners": votes.values("user_id").distinct().count(),
             "pending_songs": (
-                CleanedSong.objects.filter(station=station, status="pending").count()
+                CleanedSong.objects.filter(station=station, status__in=("pending", "unidentified")).count()
                 if request.user.is_superuser else 0
             ),
             "timeline": [
@@ -174,7 +174,7 @@ def overview(request):
             } if request.user.is_superuser else {}),
             "listeners": votes.values("user_id").distinct().count(),
             "pending_songs": (
-                CleanedSong.objects.filter(station=station, status="pending").count()
+                CleanedSong.objects.filter(station=station, status__in=("pending", "unidentified")).count()
                 if request.user.is_superuser else 0
             ),
             "timeline": [
@@ -193,6 +193,17 @@ def overview(request):
 def songs(request):
     station = get_active_station(request)
     status = request.GET.get("status", "pending")
+    if status == "review_ballots":
+        if not request.user.is_superuser:
+            return JsonResponse({"error": "Catalogue review is restricted to administrators."}, status=403)
+        votes = RawVote.objects.filter(station=station, ai_status="review").select_related("chart_show")
+        search = request.GET.get("q", "").strip()[:100]
+        if search:
+            votes = votes.filter(raw_input__icontains=search)
+        rows, meta = page(request, votes.order_by("-pk"))
+        return JsonResponse({**meta, "items": [{"id": v.pk, "text": v.raw_input,
+            "show": v.chart_show.name if v.chart_show else "Legacy chart", "date": str(v.vote_date)}
+            for v in rows]})
     shared = verified_songs(station)
     qs = CleanedSong.objects.filter(Q(pk__in=shared.values("pk")) | Q(station=station) & ~Q(status="verified"))
     if not request.user.is_superuser:
@@ -201,7 +212,9 @@ def songs(request):
         if status in {"pending", "unidentified", "rejected"}:
             return JsonResponse({"error": "Catalogue review is restricted to administrators."}, status=403)
         qs = qs.filter(status="verified")
-    if status in {"pending", "unidentified", "verified", "rejected"}:
+    if status == "pending":
+        qs = qs.filter(status__in=("pending", "unidentified"))
+    elif status in {"unidentified", "verified", "rejected"}:
         qs = qs.filter(status=status)
     years = list(catalogue_year_options(qs)) if request.GET.get("years") == "1" else []
     year = request.GET.get("year")
@@ -626,7 +639,7 @@ def administration(request):
     from apps.accounts.context_processors import local_station_logo
     from apps.accounts.models import BroadcastStation, station_label
     votes = dict(RawVote.objects.values("station").annotate(n=Count("id")).values_list("station", "n"))
-    pending = dict(CleanedSong.objects.filter(status="pending").values("station").annotate(n=Count("id")).values_list("station", "n"))
+    pending = dict(CleanedSong.objects.filter(status__in=("pending", "unidentified")).values("station").annotate(n=Count("id")).values_list("station", "n"))
     flagged = dict(SuspectedSpamVote.objects.filter(state="pending").values("station").annotate(n=Count("id")).values_list("station", "n"))
     users = get_user_model().objects.filter(is_superuser=False, profile__isnull=False)
     return JsonResponse({

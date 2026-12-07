@@ -50,7 +50,7 @@ class AutomaticReviewTests(TestCase):
     def test_unidentified_reconsidered_with_published_evidence(self):
         raw = self.ballot("North Avenue - New Moon")
         self.assertEqual(run_batch()[1]["no_unique_recording"], 1)
-        source = CleanedSong.objects.get(status="unidentified")
+        source = CleanedSong.objects.get(status="pending", auto_review_reason="no_unique_recording")
         self.assertEqual(run_batch()[0], 0)
         self.publish("North Avenue", "New Moon")
         CleanedSong.objects.filter(pk=source.pk).update(auto_review_after=timezone.now() - timedelta(seconds=1))
@@ -100,3 +100,65 @@ class AutomaticReviewTests(TestCase):
         self.assertEqual(other.status, "pending")
         self.assertTrue(CleanedSong.objects.filter(station=self.station, status="pending",
                                                   auto_review_reason="protected_history").exists())
+
+    def test_three_listeners_verify_new_recording_and_credit_original_show_once(self):
+        from apps.charts.show_rankings import counts_for_show
+        from apps.voting.ballot_review import review_ballots
+        from apps.voting.models import ChartShow
+        show = ChartShow.objects.create(station=self.station, name="Requests")
+        for user in ("one", "two"):
+            self.ballot("New Artist - New Song", user, show)
+        review_ballots()
+        self.assertFalse(CleanedSong.objects.filter(artist__iexact="New Artist", status="verified").exists())
+        third = self.ballot("New Artist - New Song", "three", show)
+        totals, _ = review_ballots()
+        song = CleanedSong.objects.get(artist__iexact="New Artist", status="verified")
+        self.assertEqual((totals["new_recordings"], totals["approved"]), (1, 3))
+        review_ballots()
+        self.assertEqual(counts_for_show(show, third.vote_date, third.vote_date), {song.pk: 3})
+
+    def test_shared_fingerprint_and_title_only_requests_do_not_verify_new_song(self):
+        from apps.voting.ballot_review import review_ballots
+        for user in ("one", "two", "three"):
+            self.ballot("New Artist - New Song", user)
+        RawVote.objects.update(voter_fingerprint="same-person")
+        for user in ("a", "b", "c"):
+            self.ballot("Untold Story", user)
+        totals, _ = review_ballots()
+        self.assertEqual(totals["new_recordings"], 0)
+        self.assertEqual(totals["review"], 6)
+
+    def test_two_field_fuzzy_match_and_competing_recordings(self):
+        directory = RecordingDirectory([("Meridian", "Bright Horizon", 1)])
+        self.assertEqual(directory.ranked_reading("Meridiann - Bright Horzon")[0], ("meridian", "brighthorizon"))
+        directory = RecordingDirectory([("Meridian", "Bright Horizon", 1), ("Meridiann", "Bright Horizons", 2)])
+        self.assertIsNone(directory.ranked_reading("Meridiann - Bright Horzon")[0])
+
+    def test_mixed_key_credits_only_independently_matched_ballot(self):
+        from apps.voting.ballot_review import review_ballots
+        from apps.voting.models import ChartShow
+        show = ChartShow.objects.create(station=self.station, name="Requests")
+        first = self.ballot("Meridiann - Bright Horzon", "one", show)
+        other = self.ballot("Clouds - Mountain Road", "two", show)
+        RawVote.objects.filter(pk=other.pk).update(match_key=first.match_key)
+        totals, _ = review_ballots()
+        first.refresh_from_db()
+        other.refresh_from_db()
+        self.assertEqual(totals["approved"], 1)
+        self.assertEqual(other.ai_status, "review")
+        self.assertEqual(MatchKeyMapping.objects.get(station=self.station, match_key=first.match_key).cleaned_song, self.song)
+        self.assertNotEqual(first.match_key, other.match_key)
+
+    def test_mixed_pending_group_can_supply_three_independent_artist_title_credits(self):
+        from apps.voting.ballot_review import review_ballots, submitted_pair
+        from apps.voting.models import ChartShow
+        self.assertEqual(submitted_pair("River Band_Southern Lights"), ("River Band", "Southern Lights"))
+        show = ChartShow.objects.create(station=self.station, name="Requests")
+        for user in ("one", "two", "three"):
+            first = self.ballot("River Band - Southern Lights", user, show)
+        unrelated = self.ballot("Different Band - Other Song", "four", show)
+        RawVote.objects.filter(pk=unrelated.pk).update(match_key=first.match_key)
+        totals, _ = review_ballots()
+        self.assertEqual((totals["new_recordings"], totals["approved"], totals["errors"]), (1, 3, 0))
+        unrelated.refresh_from_db()
+        self.assertEqual(unrelated.ai_status, "review")
