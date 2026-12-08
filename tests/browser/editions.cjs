@@ -29,6 +29,33 @@ const assert = require('node:assert/strict');
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
   await page.locator('#chart-options').waitFor();
   assert.ok((await page.locator('.chart-period-meta').innerText()).includes('1 vote = 1 point'));
+  // Provision and use a manager through the same controls as a deployed studio.
+  const managerName = "manager-" + Date.now();
+  const managerPassword = "Local-browser-test-8942";
+  await page.goto(base + "/accounts/staff/accounts/?role=manager");
+  await page.locator('input[name="username"]').fill(managerName);
+  await page.locator('input[name="password"]').fill(managerPassword);
+  await page.locator('input[name="stations"][value="central_radio"]').check();
+  await page.getByRole("button", {name:"Create account", exact:true}).click();
+  await page.getByText("Staff account saved.", {exact:true}).waitFor();
+  const manager = await browser.newPage();
+  await manager.goto(base + "/accounts/login/");
+  await manager.getByLabel("Username", {exact:true}).fill(managerName);
+  await manager.getByLabel("Password", {exact:true}).fill(managerPassword);
+  await manager.getByRole("button", {name:"Sign in", exact:true}).click();
+  await manager.getByRole("heading", {name:"Overview", exact:true}).waitFor();
+  assert.equal(await manager.locator("nav [data-workspace-page]").count(), 7);
+  assert.equal(await manager.getByText("ADMINISTRATION", {exact:true}).count(), 0);
+  await manager.locator('nav [data-workspace-page="shows"]').click();
+  await manager.getByRole("link", {name:"Manage chart shows and voting codes"}).click();
+  await manager.getByRole("button", {name:"+ Create chart show",exact:true}).waitFor();
+  assert.equal(await manager.locator('nav [data-page="administration"]').count(), 0);
+  assert.equal(await manager.getByText("Station vote multiplier", {exact:true}).count(), 0);
+  await manager.getByRole("button", {name:"Incoming votes",exact:true}).click();
+  await manager.locator("#chart-show-select").waitFor();
+  await manager.close();
+  await page.goto(base + "/");
+  await page.locator("#chart-options").waitFor();
   // Isolated browser rendering test: API fixture affects this page only,
   // never database votes, published charts or the running backend.
   const movementRoute = '**/api/chart/today?*';

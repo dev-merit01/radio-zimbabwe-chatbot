@@ -50,6 +50,10 @@ def get_active_station(request) -> str:
             # stale session or an independently supplied station password.
             return assigned.station
 
+        from .staff_policy import Role, access_for, stations_for
+        if not user.is_superuser and getattr(access_for(user), "role", None) == Role.MANAGER:
+            return stations_for(user).values_list("pk", flat=True).first()
+
         session = getattr(request, "session", None)
         switched = session.get("switched_station") if session else None
         if station_exists(switched, active_only=not user.is_superuser):
@@ -118,7 +122,8 @@ def station_branding(request):
         else:
             choices = station_choices() if can_switch_station else []
         return {
-            "station_admin": station_admin,
+            "station_admin": station_admin and user.staff_access.role == "station_admin",
+            "manager_studio": station_admin and user.staff_access.role == "manager",
             "admin_layout": bool(getattr(user, "is_superuser", False) or station_admin),
             "branding_station_name": station_name or "Station workspace",
             "branding_station_logo": station_logo,

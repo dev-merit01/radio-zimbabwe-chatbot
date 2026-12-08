@@ -19,7 +19,7 @@
 </div>
 {% if form.role_description %}<label class="wide">Role description {{ form.role_description }}{{ form.role_description.errors }}</label>{% endif %}</div></fieldset>
 {% if station_admin %}
-{% if not target and role == "presenter" %}<fieldset><legend>Programme at {{ branding_station_name }}</legend>{{ form.programme }}{{ form.programme.errors }}</fieldset>{% endif %}
+{{ form.stations.errors }}{% if not target and role == "presenter" %}<fieldset><legend>Programme at {{ branding_station_name }}</legend>{{ form.programme }}{{ form.programme.errors }}</fieldset>{% endif %}
 {% else %}
 <fieldset><legend>Stations and chart shows</legend>
 {% if form.network_access %}<label>{{ form.network_access }} {{ form.network_access.label }}</label>{% endif %}
@@ -28,6 +28,7 @@
 {% if role == "presenter" %}
 <label>Radio station <select id="presenter-station"><option value="">Choose station</option>{% for station in scope_stations %}<option value="{{ station.pk }}">{{ station.name }}</option>{% endfor %}</select></label>
 <label>Chart show {{ form.programme }}{{ form.programme.errors }}</label>
+{% elif role == "manager" %}<p>The manager can manage all shows, votes and songs at this station. Final chart publication and archive reopening require Super Admin access.</p>
 {% elif role != "station_admin" %}
 <strong>Chart show access</strong>
 <label><input type="radio" name="selected_shows_only" value="false" {% if not form.selected_shows_only.value %}checked{% endif %} {% if form.requires_specific_shows %}disabled{% endif %}>All shows at the selected stations, including future shows</label>
@@ -35,7 +36,7 @@
 
 <div data-show-picker>{{ form.shows.errors }}<p id="show-picker-help" hidden></p>{{ form.shows }}</div>
 {% endif %}</fieldset>
-{% if role != "station_admin" %}<fieldset><legend>Privileges</legend><p>Select the sections this person can open. To allow changes, also select the corresponding actions.</p>
+{% if role != "station_admin" and role != "manager" %}<fieldset><legend>Privileges</legend><p>Select the sections this person can open. To allow changes, also select the corresponding actions.</p>
 {% if role == "manager" %}<p>Every station manager can verify, edit, reject and merge song matches across their assigned station. Show selections apply to their other tools.</p>{% endif %}
 <button type="button" class="button secondary" id="read-only-account">{% if role == "manager" %}Set other privileges to read-only{% else %}Set read-only access{% endif %}</button><span class="preset-status" aria-live="polite" id="preset-status"></span><h3>View sections</h3><div class="privilege-list">{% for box in form.privileges %}{% if box.data.value not in form.included_privileges and box.data.value in view_privileges %}<label>{{ box.tag }} {{ box.choice_label }}</label>{% endif %}{% endfor %}</div>
 <h3>Actions and administration</h3><div class="privilege-list">{% for box in form.privileges %}{% if box.data.value not in form.included_privileges and box.data.value not in view_privileges %}<label>{{ box.tag }} {{ box.choice_label }}</label>{% endif %}{% endfor %}</div>{{ form.privileges.errors }}</fieldset>{% endif %}{% endif %}

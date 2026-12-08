@@ -24,7 +24,7 @@ class CatalogueImportTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user("manager_import")
         self.grant = StaffAccess.objects.create(
-            user=self.user, role="manager", privileges=["catalogue", "add_songs"])
+            user=self.user, role="admin", privileges=["catalogue", "add_songs"])
         self.station = "radio_zimbabwe"
         self.grant.stations.set([self.station])
         self.client.force_login(self.user)

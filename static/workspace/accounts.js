@@ -13,7 +13,7 @@
   });
   const errors = document.getElementById("account-errors");
   if (errors) errors.focus();
-  if (document.body.hasAttribute("data-station-admin") || form.dataset.role === "station_admin") return;
+  if (document.body.hasAttribute("data-station-admin") || ["station_admin", "manager"].includes(form.dataset.role)) return;
   const presetStatus = document.getElementById("preset-status");
   const addSongs = form.querySelector('input[value="add_songs"]');
   const catalogue = form.querySelector('input[value="catalogue"]');

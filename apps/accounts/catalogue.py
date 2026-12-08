@@ -10,7 +10,7 @@ from zipfile import BadZipFile
 
 from apps.charts.excel import chart_workbook
 from apps.voting.catalogue_additions import add_verified, excel_rows, preview, song_names
-from .staff_policy import require_privilege
+from .staff_policy import Role, access_for, require_privilege
 
 
 def catalogue_template(user):
@@ -26,18 +26,21 @@ def catalogue_action(request, context):
     station = context["selected_station"]
     if not station:
         raise PermissionDenied
+    station_only = getattr(access_for(request.user), "role", None) in (Role.STATION_ADMIN, Role.MANAGER) and not request.user.is_superuser
     action = request.POST.get("action")
     salt = f"catalogue-preview:{request.user.pk}:{station.pk}"
+    if station_only:
+        salt += ":station"
     try:
         if action == "manual_song":
             entry = song_names(request.POST.get("artist"), request.POST.get("title"))
-            added = add_verified(station.pk, request.user, [entry], source="manual")
-            message = "Song added and verified." if added else "This song is already in the shared catalogue."
+            added = add_verified(station.pk, request.user, [entry], source="manual", station_only=station_only)
+            message = "Song added and verified." if added else "This song is already in the catalogue."
         elif action == "preview_songs":
             workbook = request.FILES.get("workbook")
             rows = excel_rows(workbook)
             context["workbook_name"] = workbook.name
-            result = preview(station.pk, rows)
+            result = preview(station.pk, rows, station_only=station_only)
             context["import_preview"] = result
             candidates = [(n, a, t) for n, a, t, _ in result["similar"]]
             context["preview_token"] = signing.dumps((result["ready"], candidates), salt=salt, compress=True)
@@ -46,7 +49,7 @@ def catalogue_action(request, context):
             ready, similar = signing.loads(request.POST.get("preview_token", ""), salt=salt, max_age=3600)
             chosen = set(request.POST.getlist("include"))
             ready.extend((a, t) for row, a, t in similar if str(row) in chosen)
-            added = add_verified(station.pk, request.user, ready, source="excel")
+            added = add_verified(station.pk, request.user, ready, source="excel", station_only=station_only)
             message = f"{len(added)} new song{'s' if len(added) != 1 else ''} added and verified."
             if len(added) < len(ready):
                 message += f" Skipped {len(ready) - len(added)} already in the catalogue."

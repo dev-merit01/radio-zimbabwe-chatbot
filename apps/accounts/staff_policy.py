@@ -26,7 +26,7 @@ PRIVILEGES = {
 }
 DEFAULTS = {
     Role.PRESENTER: ("view_overview", "view_shows", "view_eligible", "catalogue", "eligible", "publish_eligible", "export", "archives"),
-    Role.MANAGER: ("view_overview", "view_shows", "view_eligible", "view_review", "catalogue", "publish_eligible", "incoming", "archives", "eligible", "export", "review", "publish", "shows", "verify_songs"),
+    Role.MANAGER: ("view_overview", "view_shows", "view_eligible", "view_review", "catalogue", "publish_eligible", "incoming", "archives", "eligible", "export", "review", "add_songs", "shows", "verify_songs"),
     Role.DIRECTOR: ("view_overview", "view_shows", "incoming", "export", "archives"),
     Role.STATION_ADMIN: ("view_overview", "view_shows", "view_eligible", "incoming", "view_review", "catalogue", "add_songs", "archives", "review", "verify_songs", "presenters", "staff"),
     Role.ADMIN: tuple(key for key in PRIVILEGES if key not in ("eligible", "publish_eligible", "verify_songs")),
@@ -41,10 +41,8 @@ def permitted(user, privilege):
     grant = access_for(user)
     if privilege == "publish":
         return user.is_superuser
-    if not user.is_superuser and grant and grant.role == Role.STATION_ADMIN:
-        return privilege in DEFAULTS[Role.STATION_ADMIN]
-    if grant and grant.role == Role.MANAGER and privilege in MANAGER_REVIEW_RIGHTS:
-        return True
+    if not user.is_superuser and grant and grant.role in (Role.STATION_ADMIN, Role.MANAGER):
+        return privilege in DEFAULTS[grant.role]
     return user.is_superuser or bool(grant and privilege in grant.privileges)
 
 
@@ -95,7 +93,7 @@ def grantable_roles(user):
     roles = []
     if permitted(user, "presenters"):
         roles.append(Role.PRESENTER)
-    if permitted(user, "staff") and access_for(user).role == Role.ADMIN and not access_for(user).selected_shows_only:
+    if permitted(user, "staff") and access_for(user).role == Role.ADMIN and not access_for(user).selected_shows_only and all(permitted(user, right) for right in DEFAULTS[Role.MANAGER]):
         roles.append(Role.MANAGER)
     return roles
 
@@ -114,7 +112,7 @@ def shows_for(user, stations):
     grant = access_for(user)
     if not user.is_superuser and grant and grant.role == Role.PRESENTER:
         return shows.filter(presenters__user=user, is_archived=False, station=user.profile.station)
-    if not user.is_superuser and grant and grant.selected_shows_only:
+    if not user.is_superuser and grant and grant.role != Role.MANAGER and grant.selected_shows_only:
         return shows.filter(pk__in=grant.shows.values("pk"))
     return shows
 

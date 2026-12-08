@@ -59,5 +59,7 @@ def programme_response(request, get_response):
             raise PermissionDenied
         if method == "POST" and show.is_archived:
             raise PermissionDenied
+        if request.headers.get("X-AirVote-Station", show.station) != show.station:
+            raise PermissionDenied
         request.workspace_show = show
         return get_response(request)

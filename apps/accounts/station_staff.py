@@ -154,6 +154,8 @@ def create_form(actor, station, role, data):
 def staff_command(request, action, staff_id=None):
     try:
         with transaction.atomic():
+            if not request.user.is_superuser and getattr(getattr(request.user, "staff_access", None), "role", None) != Role.STATION_ADMIN:
+                raise PermissionDenied
             station = verify_station_access(request.user, request.headers.get("X-AirVote-Station"))
             data = json.loads(request.body or b"{}")
             if not isinstance(data, dict):

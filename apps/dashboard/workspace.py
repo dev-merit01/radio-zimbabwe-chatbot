@@ -203,8 +203,10 @@ def songs(request):
     qs = CleanedSong.objects.filter(Q(pk__in=shared.values("pk")) | Q(station=station) & ~Q(status="verified")).exclude(
         pk__in=StationRecordingRedirect.objects.filter(station=station).values("source_id"),
     )
-    if hasattr(request, "admin_station"):
-        qs = qs.filter(station=station)
+    if hasattr(request, "admin_station") or getattr(access_for(request.user), "role", None) == "manager":
+        qs = CleanedSong.objects.filter(station=station).exclude(
+            pk__in=StationRecordingRedirect.objects.filter(station=station).values("source_id"),
+        )
     elif not request.user.is_superuser:
         # Presenters may choose from a shared verified catalogue, not review
         # other programmes' unverified songs.
@@ -284,9 +286,10 @@ def add_song(request):
     from apps.voting.catalogue_additions import add_verified, song_names
 
     names = song_names(data.get("artist"), data.get("title"), data.get("featured_artists"))
-    songs = add_verified(get_active_station(request), request.user, [names], source="manual")
+    songs = add_verified(get_active_station(request), request.user, [names], source="manual",
+                         station_only=hasattr(request, "admin_station"))
     if not songs:
-        return JsonResponse({"error": "This song is already in the shared catalogue."}, status=409)
+        return JsonResponse({"error": "This song is already in the catalogue."}, status=409)
     return JsonResponse({"ok": True, "id": songs[0].pk, "status": "verified"}, status=201)
 
 

@@ -203,6 +203,16 @@ def staff_home(request):
     grant = access_for(user)
     if not user.is_superuser and not grant:
         raise PermissionDenied
+    if request.method == "POST" and grant and grant.role == Role.MANAGER:
+        with transaction.atomic():
+            request.user.staff_access = get_object_or_404(StaffAccess.objects.select_for_update(), user=user, role=Role.MANAGER)
+            return staff_workspace(request)
+    return staff_workspace(request)
+
+
+def staff_workspace(request):
+    user = request.user
+    grant = access_for(user)
     context = workspace_scope(request)
     show = context["show"]
     enabled = {key: label for key, label, _ in context["workspace_nav"]}
@@ -349,7 +359,10 @@ def section_records(request, scope, tab):
         stations = scope["station_options"]
         if scope["selected_station"]:
             stations = stations.filter(pk=scope["selected_station"].pk)
-        records = scoped_catalogue(stations.values_list("pk", flat=True))
+        if scope["station_manager"]:
+            records = CleanedSong.objects.filter(station__in=stations.values("pk"), status="verified")
+        else:
+            records = scoped_catalogue(stations.values_list("pk", flat=True))
         years = list(catalogue_year_options(records))
         year = request.GET.get("year", "")
         if year:

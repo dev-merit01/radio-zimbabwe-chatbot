@@ -2,12 +2,20 @@ from django import forms
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 
 from apps.voting.models import ChartShow, ReviewAudit
 from .models import AccountProfile, BroadcastStation, PresenterAssignment, StaffAccess
 from .passwords import STAFF_PASSWORD_MIN_LENGTH, login_attempt_key, validate_staff_password
 from .staff_policy import DEFAULTS, MANAGER_REVIEW_RIGHTS, PRIVILEGES, Role, permitted, shows_for, access_for
+
+
+class SingleStationRadio(forms.RadioSelect):
+    def value_from_datadict(self, data, files, name):
+        return data.getlist(name) if hasattr(data, "getlist") else data.get(name, [])
+
+    def format_value(self, value):
+        return super().format_value(value[0] if isinstance(value, (list, tuple)) and value else value)
 
 
 class StaffAccountForm(forms.Form):
@@ -46,6 +54,9 @@ class StaffAccountForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.role, self.actor, self.target = role, actor, target
         self.fields["stations"].queryset = scope
+        if role == Role.MANAGER:
+            self.fields["stations"].widget = SingleStationRadio()
+            self.fields["stations"].widget.choices = self.fields["stations"].choices
         if role != Role.ADMIN or not actor.is_superuser:
             del self.fields["network_access"]
         else:
@@ -113,7 +124,7 @@ class StaffAccountForm(forms.Form):
 
     def clean(self):
         data = super().clean()
-        if self.role == Role.STATION_ADMIN:
+        if self.role in (Role.STATION_ADMIN, Role.MANAGER):
             data.update(privileges=list(DEFAULTS[self.role]), selected_shows_only=False, shows=[])
         privileges = data.get("privileges", [])
         if "add_songs" in privileges and "catalogue" not in privileges:
@@ -124,8 +135,16 @@ class StaffAccountForm(forms.Form):
             users = users.exclude(pk=self.target.user_id)
         if users.exists():
             self.add_error("username", "This username is already in use.")
-        if self.role == Role.MANAGER and len(data.get("stations", [])) != 1:
-            self.add_error("stations", "Choose one station for this manager.")
+        if self.role == Role.MANAGER:
+            stations = data.get("stations", [])
+            if len(stations) != 1:
+                self.add_error("stations", "Choose one station for this manager.")
+            else:
+                occupied = StaffAccess.objects.filter(role=Role.MANAGER, stations=stations[0])
+                if self.target:
+                    occupied = occupied.exclude(pk=self.target.pk)
+                if occupied.exists():
+                    self.add_error("stations", "This station already has a manager account.")
         if (
             self.role == Role.ADMIN
             and not data.get("network_access")
@@ -165,6 +184,13 @@ class StaffAccountForm(forms.Form):
     @transaction.atomic
     def save(self):
         data = self.cleaned_data
+        if self.role == Role.MANAGER:
+            station = BroadcastStation.objects.select_for_update().get(pk=data["stations"][0].pk)
+            incumbents = StaffAccess.objects.filter(role=Role.MANAGER, stations=station)
+            if self.target:
+                incumbents = incumbents.exclude(pk=self.target.pk)
+            if incumbents.exists():
+                raise IntegrityError("This station already has a manager account.")
         user = self.target.user if self.target else get_user_model()()
         user.username, user.is_active = data["username"], data["active"]
         if data.get("password"):
