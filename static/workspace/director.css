@@ -10,7 +10,7 @@ html[data-theme="dark"] .report-shell { --accent: #86bcff; --tint: #233d59; --ti
 .report-filters .report-select { flex:1 1 155px; display:grid; gap:6px; min-width:0; font-size:.84rem; font-weight:650; }
 .report-filters select { color:var(--ink); background:var(--paper); border:1px solid var(--line); width:100%; min-height:42px; font:inherit; border-radius:8px; padding:6px 10px; }
 .report-select label,.archive-toggle { font-weight:650; font-size:.84rem; }
-.report-filters [hidden] { display:none!important; }
+.report-filters [hidden], .workspace-filters #apply-report[hidden] { display:none!important; }
 .report-filters .archive-toggle { flex:0 1 auto; display:flex; align-items:center; min-height:42px; font-weight:500; }
 .report-tabs,.feed-filters { display:flex; flex-wrap:wrap; align-items:center; gap:5px; }
 .report-tabs { margin:16px 0; border-bottom:1px solid var(--line); }
