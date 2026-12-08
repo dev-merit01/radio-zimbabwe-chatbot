@@ -1401,3 +1401,19 @@ class PendingNewSong(models.Model):
     song_title = models.CharField(max_length=240, null=True)
     catalogue_revision = models.CharField(max_length=64)
     retry_after = models.DateTimeField(null=True)
+
+
+class BallotDecision(models.Model):
+    """A human decision about one listener expression within a chart show."""
+    chart_show = models.ForeignKey(ChartShow, on_delete=models.CASCADE)
+    artist = models.CharField(max_length=240, blank=True)
+    title = models.CharField(max_length=512)
+    source_song = models.ForeignKey(CleanedSong, null=True, on_delete=models.CASCADE, related_name="+")
+    # NULL is an explicit rejection. Deleting a target removes its rule.
+    target = models.ForeignKey(CleanedSong, null=True, on_delete=models.CASCADE)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["chart_show", "artist", "title"],
+                                               name="ballot_decision_expression")]
+        indexes = [models.Index(fields=["chart_show", "title"])]

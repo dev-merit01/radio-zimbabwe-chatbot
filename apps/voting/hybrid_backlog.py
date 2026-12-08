@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 def prepare_page(page, songs):
     # Run provider I/O concurrently. Decisions and tally writes still commit in receipt order.
-    unique = {raw_key(vote.raw_input): vote for vote in page}
+    unique = {(vote.chart_show_id, raw_key(vote.raw_input)): vote for vote in page}
     if len(unique) == 1 or connection.vendor != "postgresql" or connection.in_atomic_block:
         return {key: prepare_vote(vote, songs) for key, vote in unique.items()}
 
@@ -64,7 +64,7 @@ def clean_backlog(station, *, apply=False, force=False, batch_size=100):
             prepared = {}
         for vote in page:
             try:
-                outcome = resolve_vote(vote, prepared=prepared.get(raw_key(vote.raw_input)), outcomes=results)
+                outcome = resolve_vote(vote, prepared=prepared.get((vote.chart_show_id, raw_key(vote.raw_input))), outcomes=results)
                 results[outcome] += 1
             except Exception:
                 results["errors"] += 1

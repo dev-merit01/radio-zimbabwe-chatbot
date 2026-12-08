@@ -14,6 +14,43 @@ from .pipeline import lock_station, update_song_tally
 from .shared_catalogue import lock_catalogue
 
 
+def set_ballot_outcome(vote, target, *, automatic=False):
+    """Change one locked receipt, preserving shared mappings and legacy date totals."""
+    station = vote.station
+    mappings = MatchKeyMapping.objects.filter(station=station)
+    old = mappings.filter(match_key=vote.match_key).first()
+    # Normalised listener keys contain '::'. Reserve a separate mapping per corrected ballot.
+    key = f"reviewed-ballot/{vote.pk}"
+    original_key = vote.match_key
+    legacy = not vote.chart_show_id or vote.chart_show.kind == "legacy"
+    raw = RawSongTally.objects.filter(station=station, date=vote.vote_date)
+    if legacy and original_key != key:
+        if not raw.filter(match_key=original_key, count__gte=1).update(count=F("count") - 1):
+            return False
+        raw.create(station=station, date=vote.vote_date, match_key=key,
+                   display_name=vote.display_name, count=1)
+        if old:
+            old.vote_count = RawSongTally.objects.filter(station=station, match_key=original_key).aggregate(
+                n=Sum("count"))["n"] or 0
+            old.save(update_fields=["vote_count"])
+    vote.match_key = key
+    if target:
+        vote.ai_status = "duplicate" if already_counted(vote, target) else "approved"
+        mappings.update_or_create(station=station, match_key=key, defaults={
+            "cleaned_song": target, "sample_display_name": vote.display_name,
+            "vote_count": int(legacy), "is_auto_mapped": automatic,
+        })
+    else:
+        vote.ai_status = "rejected"
+        mappings.filter(match_key=key).delete()
+    vote.save(update_fields=["ai_status", "match_key"])
+    PendingNewSong.objects.filter(vote=vote).delete()
+    if legacy:
+        for pk in {old.cleaned_song_id if old else None, target.pk if target else None} - {None}:
+            update_song_tally(station, pk, vote.vote_date)
+    return True
+
+
 @require_POST
 @transaction.atomic
 def review_vote(request, vote_id, merge=False):
@@ -35,7 +72,6 @@ def review_vote(request, vote_id, merge=False):
     vote = RawVote.objects.select_for_update().filter(pk=vote_id, station=station).first()
     if vote is None:
         return denied()
-    show = vote.chart_show
     if vote_is_archived(vote):
         return denied("This chart has been archived.")
     mappings = MatchKeyMapping.objects.filter(station=station)
@@ -51,35 +87,11 @@ def review_vote(request, vote_id, merge=False):
         if target.status != "verified" or not allowed_in_edition(vote, target):
             return JsonResponse({"error": "The song is unavailable for this edition."}, status=409)
 
-    # Normalised listener keys contain '::'. Reserve a separate mapping per corrected ballot.
-    key = f"reviewed-ballot/{vote.pk}"
     original_key = vote.match_key
-    legacy = not show or show.kind == "legacy"
-    raw = RawSongTally.objects.filter(station=station, date=vote.vote_date)
-    if legacy and original_key != key:
-        if not raw.filter(match_key=original_key, count__gte=1).update(count=F("count") - 1):
-            return JsonResponse({"error": "The historical tally needs reconciliation."}, status=409)
-        raw.create(station=station, date=vote.vote_date, match_key=key,
-                   display_name=vote.display_name, count=1)
-        if old:
-            old.vote_count = RawSongTally.objects.filter(station=station, match_key=original_key).aggregate(
-                n=Sum("count"))["n"] or 0
-            old.save(update_fields=["vote_count"])
-    vote.match_key = key
-    if target:
-        vote.ai_status = "duplicate" if already_counted(vote, target) else "approved"
-        mappings.update_or_create(station=station, match_key=key, defaults={
-            "cleaned_song": target, "sample_display_name": vote.display_name,
-            "vote_count": int(legacy), "is_auto_mapped": False,
-        })
-    else:
-        vote.ai_status = "rejected"
-        mappings.filter(match_key=key).delete()
-    vote.save(update_fields=["ai_status", "match_key"])
-    PendingNewSong.objects.filter(vote=vote).delete()
-    if legacy:
-        for pk in {old.cleaned_song_id if old else None, target.pk if target else None} - {None}:
-            update_song_tally(station, pk, vote.vote_date)
+    if not set_ballot_outcome(vote, target):
+        return JsonResponse({"error": "The historical tally needs reconciliation."}, status=409)
+    from .ballot_learning import remember_decision
+    remember_decision(vote, target)
     ReviewAudit.objects.create(station=station, actor=request.user, action=f"vote_{action}",
                                details={"vote_id": vote.pk, "previous_key": original_key,
                                         "target_song_id": target.pk if target else None, "status": vote.ai_status})

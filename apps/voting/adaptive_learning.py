@@ -297,6 +297,10 @@ def apply_learned_vote(vote, expected_status):
             return None
         if current.ai_status != expected_status:
             return current.ai_status == "approved"
+        from .ballot_learning import apply_decision_locked
+        learned = apply_decision_locked(current)
+        if learned is not None:
+            return learned == "approved"
         stations = catalogue_stations(current.station)
         from .confirmed_recordings import NATIONAL_YADEUKA, NETWORK_RECORDINGS, confirmed_name
         identity = confirmed_name(current.raw_input, current.station)
