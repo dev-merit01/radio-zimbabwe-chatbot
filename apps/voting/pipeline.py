@@ -97,7 +97,7 @@ def rebuild_tallies(station, song_ids=None, date_range=None):
         # RawSongTally intentionally retains all received submissions. Exclude
         # new votes not yet approved by AI/reviewer from published counts.
         excluded = RawVote.objects.filter(
-            station=station, ai_status__in=("awaiting", "review", "duplicate"),
+            station=station, ai_status__in=("awaiting", "review", "duplicate", "rejected"),
             match_key__in=mapping_qs.order_by().values("match_key"),
         ).annotate(
             song_id=Subquery(
@@ -145,7 +145,7 @@ def update_song_tally(station, song_id, date):
     # Votes awaiting or declined by AI stay in raw auditing totals only.
     excluded = RawVote.objects.filter(
         station=station, vote_date=date, match_key__in=keys,
-        ai_status__in=("awaiting", "review", "duplicate"),
+        ai_status__in=("awaiting", "review", "duplicate", "rejected"),
     ).count()
     count = max(0, count - excluded)
     if not settings.ALLOW_REPEAT_SONG:
@@ -237,6 +237,8 @@ def process_vote(vote):
     # External calls complete before taking a database lock.
     with transaction.atomic():
         lock_station(station)
+        if RawVote.objects.filter(pk=vote.pk, match_key=f"reviewed-ballot/{vote.pk}").exists():
+            return
         mapping = MatchKeyMapping.objects.filter(
             station=station, match_key=vote.match_key, cleaned_song__station__in=catalogue_stations(station)
         ).first()
@@ -371,7 +373,7 @@ def process_vote_with_ai(vote):
     )
 
     # Retried/duplicate work must not purchase additional AI requests.
-    if RawVote.objects.filter(pk=vote.pk, ai_status__in=("approved", "review", "duplicate")).exists():
+    if RawVote.objects.filter(pk=vote.pk, ai_status__in=("approved", "review", "duplicate", "rejected")).exists():
         return
 
     from .adaptive_learning import aliases_for, already_counted, apply_learned_vote, hold_for_review
@@ -479,7 +481,7 @@ def process_vote_with_ai(vote):
     with transaction.atomic():
         lock_station(station)
         current = RawVote.objects.select_for_update().get(pk=vote.pk, station=station)
-        if current.ai_status in ("approved", "review", "duplicate"):
+        if current.ai_status in ("approved", "review", "duplicate", "rejected"):
             return
         if settings.ADAPTIVE_VOTE_LEARNING and aliases_for(
             current, catalogue_stations(station),
@@ -621,8 +623,11 @@ def review_song(
                 raise ValueError("Unknown station song action.")
             statuses = ("pending", "unidentified") if action == "verified" else ("pending", "unidentified", "verified")
             song = CleanedSong.objects.get(pk=song_id, station=station, status__in=statuses)
+            from .models import LearnedAlias, StationRecordingRedirect
             if (
-                MatchKeyMapping.objects.filter(cleaned_song=song).exclude(station=station).exists()
+                LearnedAlias.objects.filter(recording=song).exclude(station=station).exists()
+                or StationRecordingRedirect.objects.filter(target=song).exclude(station=station).exists()
+                or MatchKeyMapping.objects.filter(cleaned_song=song).exclude(station=station).exists()
                 or EditionCandidate.objects.filter(song=song).exclude(edition__station=station).exists()
             ):
                 raise ValueError("Another station uses this recording. Ask an administrator to review it.")
@@ -720,11 +725,11 @@ def review_song(
         )
         edited_recording = action == "edit" and before["name"] != song.canonical_name
         if edited_recording or action in {"pending", "rejected"}:
-            LearnedAlias.objects.filter(recording_id__in=recording_ids).delete()
+            aliases = LearnedAlias.objects.filter(recording_id__in=recording_ids)
+            (aliases.filter(station=station) if station_only else aliases).delete()
         if edited_recording or action in {"pending", "rejected", "merge"}:
-            SongAlias.objects.filter(
-                song_id__in=recording_ids, reviewed_identity__isnull=False,
-            ).update(reviewed_identity=None)
+            aliases = SongAlias.objects.filter(song_id__in=recording_ids, reviewed_identity__isnull=False)
+            (aliases.filter(station=station) if station_only else aliases).update(reviewed_identity=None)
         if (not automatic_source and action in {"verified", "merge"}) or (
             edited_recording and song.status == "verified" and settings.ADAPTIVE_VOTE_LEARNING
         ):

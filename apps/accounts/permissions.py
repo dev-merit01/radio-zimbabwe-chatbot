@@ -61,6 +61,8 @@ def request_presenter_show(request):
 
 def require_presenter_show(request, show):
     """Refuse show IDs outside the current authenticated login session."""
+    if hasattr(request, "admin_station") and request.admin_station == show.station:
+        return show
     if request.user.is_superuser and not hasattr(request, "workspace_show"):
         return show
     selected = request_presenter_show(request)

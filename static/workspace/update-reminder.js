@@ -64,6 +64,7 @@ document.addEventListener("DOMContentLoaded", () => {
     checking = true;
     try {
       const response = await fetch("/api/desktop/release", {
+        headers: document.body.dataset.activeStation ? {"X-AirVote-Station": document.body.dataset.activeStation} : {},
         credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(35000),
       });
       if (!response.ok) {

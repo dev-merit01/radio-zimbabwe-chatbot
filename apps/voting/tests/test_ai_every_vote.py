@@ -135,6 +135,8 @@ class EveryVoteAiTests(TestCase):
         self.assertEqual(MatchKeyMapping.objects.get(station="central_radio").cleaned_song_id, song.pk)
 
     def test_foreign_company_song_id_never_counts(self):
+        from apps.accounts.models import BroadcastStation
+        BroadcastStation.objects.create(slug="separate_station", name="Separate station")
         other = self.song(station="separate_station")
         vote = self.vote(text="Example Artist - Morning Sunshine")
         with patch("apps.voting.ai.match_vote_with_llm",

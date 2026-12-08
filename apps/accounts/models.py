@@ -119,14 +119,23 @@ class StaffAccess(models.Model):
         PRESENTER = "presenter", "Presenter"
         MANAGER = "manager", "Station manager"
         DIRECTOR = "director", "Broadcast Executive"
+        STATION_ADMIN = "station_admin", "Station Admin"
         ADMIN = "admin", "Admin"
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
                                 related_name="staff_access")
-    role = models.CharField(max_length=12, choices=Role.choices)
-    stations = models.ManyToManyField(BroadcastStation, blank=True)
+    role = models.CharField(max_length=16, choices=Role.choices)
+    stations = models.ManyToManyField(BroadcastStation, blank=True, db_table="user_station_access")
     network_access = models.BooleanField(default=False)
     privileges = models.JSONField(default=list)
     role_description = models.CharField(max_length=200, blank=True)
     selected_shows_only = models.BooleanField(default=False)
     shows = models.ManyToManyField("voting.ChartShow", blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(role="station_admin") | models.Q(network_access=False, selected_shows_only=False),
+                name="station_admin_explicit_stations",
+            ),
+        ]

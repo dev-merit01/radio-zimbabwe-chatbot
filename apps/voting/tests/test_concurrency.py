@@ -7,6 +7,11 @@ from apps.voting.services import VotingService
 
 @override_settings(VOTING_DAILY_LIMIT=5, ALLOW_REPEAT_SONG=False)
 class TestConcurrentIntake(TransactionTestCase):
+    def setUp(self):
+        from apps.accounts.models import BroadcastStation
+        for slug in ("radio_zimbabwe", "power_fm", "central_radio"):
+            BroadcastStation.objects.get_or_create(slug=slug, defaults={"name": slug, "is_active": True})
+
     def test_sister_stations_import_the_same_song_concurrently(self):
         if connection.vendor != "postgresql":
             self.skipTest("Requires PostgreSQL row locks.")

@@ -300,10 +300,10 @@ def chart_detail(request, chart_id):
             id=chart_id, station=get_active_station(request), is_finalized=True
         )
     except WeeklyChart.DoesNotExist:
-        return JsonResponse({"error": "Chart not found"}, status=404)
+        return JsonResponse({"error": "Chart unavailable"}, status=403 if hasattr(request, "admin_station") else 404)
 
     assigned = request_presenter_show(request)
-    if not request.user.is_superuser and (
+    if not request.user.is_superuser and not hasattr(request, "admin_station") and (
         assigned is None or chart.chart_show_id != assigned.pk
     ):
         return JsonResponse({"error": "Chart not found"}, status=404)

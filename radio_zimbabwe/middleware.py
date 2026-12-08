@@ -24,6 +24,9 @@ class WorkspaceSecurityMiddleware:
             from apps.accounts.staff_policy import access_for
             grant = access_for(request.user)
             scoped_staff = grant is not None
+            if grant and grant.role == grant.Role.STATION_ADMIN:
+                from apps.accounts.station_admin import station_admin_response
+                return self.secure_response(request, station_admin_response(request, self.get_response), private)
             if scoped_staff:
                 from django.shortcuts import redirect
                 from apps.accounts.workspace_api import PROGRAMME_ENDPOINTS, programme_response

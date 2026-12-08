@@ -50,6 +50,8 @@ class StaffAccountForm(forms.Form):
             del self.fields["network_access"]
         else:
             self.fields["stations"].required = False
+        if role == Role.STATION_ADMIN:
+            self.fields["stations"].required = False
         self.available_shows = shows_for(actor, scope).order_by("station", "name")
         if role == Role.PRESENTER:
             del (
@@ -66,10 +68,14 @@ class StaffAccountForm(forms.Form):
             if role == Role.DIRECTOR:
                 del self.fields["stations"]
         self.included_privileges = MANAGER_REVIEW_RIGHTS if role == Role.MANAGER else frozenset()
+        fixed_staff_role = (
+            getattr(access_for(actor), "role", None) == Role.STATION_ADMIN
+            and role in (Role.MANAGER, Role.PRESENTER) and target is None
+        )
         choices = [
             (key, label)
             for key, label in PRIVILEGES.items()
-            if (permitted(actor, key) or key in self.included_privileges)
+            if (permitted(actor, key) or key in self.included_privileges or fixed_staff_role and key in DEFAULTS[role] and key != "publish")
             and (key not in {"presenters", "staff"} or role in {Role.ADMIN, Role.DIRECTOR})
             and (key != "staff" or role == Role.ADMIN)
             and (key != "verify_songs" or role == Role.MANAGER)
@@ -107,6 +113,8 @@ class StaffAccountForm(forms.Form):
 
     def clean(self):
         data = super().clean()
+        if self.role == Role.STATION_ADMIN:
+            data.update(privileges=list(DEFAULTS[self.role]), selected_shows_only=False, shows=[])
         privileges = data.get("privileges", [])
         if "add_songs" in privileges and "catalogue" not in privileges:
             self.add_error("privileges", "Select View the song catalogue to allow song additions.")

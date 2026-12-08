@@ -1,10 +1,17 @@
 from django.urls import path
+from apps.accounts import station_staff
+from apps.voting.vote_review import review_vote
 from .views import chart_today, dashboard, chart_archives, chart_detail, stats_overview
 
 from . import desktop, workspace, show_management, eligibility, presenter_management, station_management, matching_intelligence, company_management
 from apps.licensing import views as licensing
 
 urlpatterns = [
+    path("votes/<int:vote_id>/merge", review_vote, {"merge": True}, name="vote_merge"),
+    path("votes/<int:vote_id>/review", review_vote, name="vote_review"),
+    path("staff/<int:staff_id>/deactivate", station_staff.deactivate_staff, name="staff_deactivate"),
+    path("staff/<int:staff_id>", station_staff.update_staff, name="staff_update"),
+    path("admin/create-staff", station_staff.create_staff, name="staff_create"),
     path("desktop/status", desktop.status),
     path("desktop/release", desktop.release),
     path("licensing/status", licensing.status),
@@ -23,12 +30,13 @@ urlpatterns = [
     path("workspace/shows/save", show_management.save_show),
     path("workspace/shows/archive", show_management.archive_show),
     path("workspace/shows/routing", show_management.set_routing_policy),
+    path("workspace/multiplier", show_management.get_station_multiplier),
     path("workspace/shows/multiplier", show_management.set_station_multiplier),
     path("workspace/unassigned", show_management.unassigned_list),
-    path("workspace/unassigned/assign", show_management.assign_unassigned),
-    path("workspace/unassigned/dismiss", show_management.dismiss_unassigned),
+    path("workspace/unassigned/assign", show_management.assign_unassigned, name="assign_unassigned"),
+    path("workspace/unassigned/dismiss", show_management.dismiss_unassigned, name="dismiss_unassigned"),
     path("workspace/spam", show_management.suspicious_votes),
-    path("workspace/spam/review", show_management.review_suspicious_vote),
+    path("workspace/spam/review", show_management.review_suspicious_vote, name="review_suspicious_vote"),
     path("workspace/stations", station_management.list_stations),
     path("workspace/companies/create", company_management.create_company),
     path("workspace/companies/update", company_management.update_company),
@@ -41,7 +49,7 @@ urlpatterns = [
     path("workspace/overview", workspace.overview),
     path("workspace/songs", workspace.songs),
     path("workspace/songs/add", workspace.add_song),
-    path("workspace/songs/<int:song_id>/review", workspace.review),
+    path("workspace/songs/<int:song_id>/review", workspace.review, name="song_review"),
     path("workspace/incoming", workspace.incoming),
     path("workspace/source-analytics", workspace.source_analytics),
     path("workspace/health", workspace.health),

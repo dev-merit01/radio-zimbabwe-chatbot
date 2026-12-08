@@ -28,7 +28,7 @@ def get_selected_show(request):
     station = get_active_station(request)
     raw = request.GET.get("show_id") or request.POST.get("show_id")
     assignment = request_presenter_show(request)
-    if not request.user.is_superuser and assignment is None:
+    if not request.user.is_superuser and not hasattr(request, "admin_station") and assignment is None:
         raise ValueError("No chart show assigned to this account.")
     if raw is None or raw == "":
         return assignment if assignment else legacy_show(station)
@@ -45,7 +45,7 @@ def station_show(station, raw, user=None, request=None):
     assigned = request_presenter_show(request) if request is not None else (
         presenter_show(user) if user else None
     )
-    if user is not None and not user.is_superuser and assigned is None:
+    if user is not None and not user.is_superuser and not hasattr(request, "admin_station") and assigned is None:
         raise ValueError("No chart show assigned to this account.")
     if raw is None or raw == "":
         return assigned if assigned and assigned.station == station else legacy_show(station)

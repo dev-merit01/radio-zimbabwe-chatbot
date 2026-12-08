@@ -47,6 +47,9 @@ from .staff_policy import (
 @require_http_methods(["GET", "POST"])
 @transaction.atomic
 def staff_accounts(request):
+    if hasattr(request, "admin_station"):
+        from .station_staff import staff_page
+        return staff_page(request)
     actor = request.user
     if not actor.is_superuser:
         # Serialize delegation against a concurrent privilege edit.
@@ -127,6 +130,11 @@ def staff_accounts(request):
                 shows=[selected_show.pk],
             )
     if request.method == "POST" and form.is_valid():
+        if target and not actor.is_superuser:
+            assigned = ({form.cleaned_data["programme"].station} if role == Role.PRESENTER else
+                        {station.pk for station in form.cleaned_data.get("stations", [])})
+            if assigned != set(target.stations.values_list("pk", flat=True)):
+                raise PermissionDenied
         try:
             form.save()
         except IntegrityError:
@@ -416,6 +424,8 @@ def show_action(request, show):
             .exists()
         ):
             raise PermissionDenied
+    if action == "publish" and not request.user.is_superuser:
+        raise PermissionDenied
     if action == "publish" and not any(
         permitted(request.user, right) for right in ("view_overview", "view_shows")
     ):
