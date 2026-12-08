@@ -1,7 +1,11 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from unittest import skipUnless
+from django.db import close_old_connections, connection
 from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, TransactionTestCase, override_settings
 
-from apps.accounts.models import StaffAccess
+from apps.accounts.models import BroadcastStation, StaffAccess
 from apps.accounts.test_catalogue_import import sheet
 from apps.voting.models import ChartShow, CleanedSong
 
@@ -66,3 +70,33 @@ class ManagerSeatTests(TestCase):
                          "preview_token": preview.context["preview_token"]}).status_code, 302)
         self.assertEqual(set(CleanedSong.objects.filter(**entry).values_list("station", flat=True)),
                          {"central_radio", "national_fm"})
+
+
+@skipUnless(connection.vendor == "postgresql", "Exercises PostgreSQL row locks")
+@override_settings(SECURE_SSL_REDIRECT=False)
+class ConcurrentManagerCreationTests(TransactionTestCase):
+    def test_simultaneous_account_creations_leave_one_login_and_one_assignment(self):
+        station = BroadcastStation.objects.create(slug="manager_concurrency", name="Concurrency station")
+        station.is_active = True
+        station.save()
+        owner = get_user_model().objects.create_superuser("test_seat_owner")
+        barrier = Barrier(2)
+
+        def create(username):
+            try:
+                client = Client()
+                client.force_login(owner)
+                barrier.wait(timeout=10)
+                response = client.post("/accounts/staff/accounts/?role=manager", {
+                    "username": username, "password": "Test-Manager-890", "active": "on",
+                    "stations": [station.pk],
+                })
+                return response.status_code
+            finally:
+                close_old_connections()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            codes = list(pool.map(create, ["candidate_one", "candidate_two"]))
+        self.assertCountEqual(codes, [200, 302])
+        self.assertEqual(StaffAccess.objects.filter(role="manager", stations=station).count(), 1)
+        self.assertEqual(get_user_model().objects.filter(username__startswith="candidate_").count(), 1)

@@ -7,6 +7,9 @@ def install(apps, schema_editor):
     links = "user_station_access"
     grants = "accounts_staffaccess"
     with db.cursor() as cur:
+        if db.vendor == "postgresql":
+            # Keep grant edits and station assignments stable through backfill and trigger installation.
+            cur.execute(f"LOCK TABLE {grants}, {links} IN SHARE ROW EXCLUSIVE MODE")
         # Refuse to choose between real incumbents, including disabled accounts.
         for column in ("broadcaststation_id", "staffaccess_id"):
             cur.execute(f"""SELECT {column} FROM {links} l JOIN {grants} g ON g.id=l.staffaccess_id
