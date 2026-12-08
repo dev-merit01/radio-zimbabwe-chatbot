@@ -8,15 +8,17 @@ from functools import lru_cache
 from django.conf import settings
 from django.core.cache import cache
 from django.db import transaction
+from django.db.models import Count, Max
 from django.utils import timezone
 from jellyfish import jaro_winkler_similarity
 
 from . import vote_extraction as llm
+from .ballot_learning import apply_decision_locked, decision_for
 from .adaptive_learning import apply_target_locked, hold_for_review
 from .catalogue_matching import normalise, phonetic_spelling, variants
 from .confirmed_recordings import MUDODODO, NATIONAL_YADEUKA, NETWORK_RECORDINGS, confirmed_name
 from .freeform_matching import freeform_target, readings, token_spelling_matches
-from .models import EligibleEdition, LearnedAlias, PendingNewSong, RawVote, SongAlias, SongProposal, VoteExtraction
+from .models import BallotDecision, EligibleEdition, LearnedAlias, PendingNewSong, RawVote, SongAlias, SongProposal, VoteExtraction
 from .pipeline import lock_station
 from .services import parse_vote_input
 from .shared_catalogue import catalogue_stations, lock_catalogue, verified_songs
@@ -46,7 +48,8 @@ def revision(station, songs):
     ).order_by("pk").values_list("song_id", "kind", "normalised")
     editions = EligibleEdition.objects.filter(station=station, chart_show__eligibility_enforced=True, status="locked").order_by(
         "pk", "candidates__song_id").values_list("chart_show_id", "voting_start", "voting_end", "candidates__song_id")
-    return digest(["station-review-3", llm.VERSION, settings.VOTE_EXTRACTION_MODEL,
+    decisions = BallotDecision.objects.filter(chart_show__station=station).aggregate(latest=Max("updated_at"), total=Count("pk"))
+    return digest(["station-review-4", str(decisions["latest"]), decisions["total"], llm.VERSION, settings.VOTE_EXTRACTION_MODEL,
                    [(show, str(start), str(end), song) for show, start, end, song in editions],
                    [(s.pk, s.artist, s.title) for s in songs], list(aliases), list(approved_aliases)])
 
@@ -215,6 +218,8 @@ def proposal_for(station, artist, title):
 
 
 def prepare_vote(vote, songs):
+    if decision_for(vote)[1]:
+        return "ballot_decision", (None, None, False)
     _, preliminary = direct(vote, songs)
     parsed = (None, None, False) if preliminary else entities(vote.station, vote.raw_input)
     return preliminary, parsed
@@ -231,6 +236,15 @@ def resolve_vote(vote, expected="review", *, prepared=None, outcomes=None):
         current = RawVote.objects.select_for_update().get(pk=vote.pk)
         if current.ai_status != expected:
             return current.ai_status
+        learned = apply_decision_locked(current)
+        if learned is not None:
+            if learned == "review":
+                PendingNewSong.objects.update_or_create(vote=current, defaults={
+                    "reason": "ballot_decision_review", "proposal": None,
+                    "catalogue_revision": revision(current.station, directory(current.station)),
+                    "retry_after": None,
+                })
+            return learned
         songs = directory(current.station)
         target, reason = direct(current, songs)
         if not reason:

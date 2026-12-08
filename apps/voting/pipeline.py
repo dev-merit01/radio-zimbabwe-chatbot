@@ -180,6 +180,14 @@ def process_vote(vote):
         return process_vote_with_ai(vote)
 
     station = vote.station
+    from .ballot_learning import apply_decision_locked, decision_for
+    if decision_for(vote)[1]:
+        with transaction.atomic():
+            lock_catalogue(station)
+            lock_station(station)
+            current = RawVote.objects.select_for_update().get(pk=vote.pk)
+            if current.ai_status != "legacy" or apply_decision_locked(current) is not None:
+                return
     mapping = MatchKeyMapping.objects.filter(
         station=station, match_key=vote.match_key, cleaned_song__station__in=catalogue_stations(station)
     ).first()
@@ -237,7 +245,10 @@ def process_vote(vote):
     # External calls complete before taking a database lock.
     with transaction.atomic():
         lock_station(station)
-        if RawVote.objects.filter(pk=vote.pk, match_key=f"reviewed-ballot/{vote.pk}").exists():
+        current = RawVote.objects.select_for_update().get(pk=vote.pk)
+        if current.match_key == f"reviewed-ballot/{vote.pk}" or current.ai_status != "legacy":
+            return
+        if apply_decision_locked(current) is not None:
             return
         mapping = MatchKeyMapping.objects.filter(
             station=station, match_key=vote.match_key, cleaned_song__station__in=catalogue_stations(station)
@@ -378,6 +389,14 @@ def process_vote_with_ai(vote):
 
     from .adaptive_learning import aliases_for, already_counted, apply_learned_vote, hold_for_review
 
+    from .ballot_learning import apply_decision_locked, decision_for
+    if not settings.ADAPTIVE_VOTE_LEARNING and decision_for(vote)[1]:
+        with transaction.atomic():
+            lock_catalogue(vote.station)
+            lock_station(vote.station)
+            current = RawVote.objects.select_for_update().get(pk=vote.pk)
+            if current.ai_status != "awaiting" or apply_decision_locked(current) is not None:
+                return
     if apply_learned_vote(vote, "awaiting") is not None:
         return
     station = vote.station
@@ -482,6 +501,8 @@ def process_vote_with_ai(vote):
         lock_station(station)
         current = RawVote.objects.select_for_update().get(pk=vote.pk, station=station)
         if current.ai_status in ("approved", "review", "duplicate", "rejected"):
+            return
+        if apply_decision_locked(current) is not None:
             return
         if settings.ADAPTIVE_VOTE_LEARNING and aliases_for(
             current, catalogue_stations(station),
@@ -722,6 +743,11 @@ def review_song(
             siblings.update(status=song.status)
         reviewed_votes = RawVote.objects.filter(
             station=station, match_key__in=review_keys, ai_status="review",
+        )
+        from .ballot_learning import update_group_decisions
+        update_group_decisions(
+            reviewed_votes, song, action, target if action == "merge" else None, recording_ids,
+            write_stations, human=bool(actor and actor.is_authenticated and not automatic_source),
         )
         edited_recording = action == "edit" and before["name"] != song.canonical_name
         if edited_recording or action in {"pending", "rejected"}:
