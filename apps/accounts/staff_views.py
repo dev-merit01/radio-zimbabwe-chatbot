@@ -6,7 +6,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -26,7 +26,7 @@ from apps.voting.shared_catalogue import catalogue_year_options
 from apps.voting.pipeline import lock_station, review_song
 from .models import BroadcastStation, StaffAccess
 from .staff_forms import StaffAccountForm
-from .staff_reporting import dashboard_context
+from .staff_reporting import PHONE, dashboard_context
 from .catalogue import catalogue_action, catalogue_template
 from .workspace_scope import SECTIONS, scoped_catalogue, workspace_scope
 from .staff_policy import (
@@ -238,7 +238,9 @@ def staff_workspace(request):
     if request.GET.get("counted") == "1":
         require_privilege(user, "incoming")
     if request.method == "POST" and tab in {"review", "catalogue"} and request.POST.get("action") == "song_review":
-        return staff_song_review(request)
+        return staff_song_review(request, pending_only=tab == "review")
+    if request.method == "POST" and tab == "review" and request.POST.get("action") == "review":
+        return staff_flag_review(request)
     if request.method == "POST" and tab == "catalogue":
         response = catalogue_action(request, context)
         if response is not None:
@@ -345,6 +347,9 @@ def section_records(request, scope, tab):
         )
     elif tab == "review":
         records = scope["flags_query"]
+        search = request.GET.get("q", "").strip()[:100]
+        if search:
+            records = records.filter(Q(vote_text__icontains=search) | Q(vote_text="", text__icontains=search))
     elif tab == "eligibility":
         if scope["show"]:
             return {"editor_show": scope["show"]}
@@ -377,18 +382,22 @@ def section_records(request, scope, tab):
     result = {"records": Paginator(records, 30).get_page(request.GET.get("page"))}
     if tab == "catalogue":
         result["catalogue_years"] = years
-    if tab == "review" and scope["pending_songs_query"] is not None:
-        result["pending_songs"] = Paginator(scope["pending_songs_query"], 30).get_page(
-            request.GET.get("song_page")
-        )
+    if tab == "review":
+        for flag in result["records"]:
+            flag.display_text = PHONE.sub("••••", flag.vote_text or flag.text)
+        songs = scope["pending_songs_query"]
+        if songs is not None:
+            if search:
+                songs = songs.filter(canonical_name__icontains=search)
+            result["pending_songs"] = Paginator(songs, 30).get_page(request.GET.get("song_page"))
     if tab in {"review", "catalogue"} and request.GET.get("merge_song"):
         if scope["pending_songs_query"] is None:
             raise PermissionDenied
         station = scope["selected_station"].pk
-        source = get_object_or_404(
-            CleanedSong, pk=song_review_id(request.GET["merge_song"]), station=station,
-            status__in=("pending", "unidentified", "verified"),
+        sources = scope["pending_songs_query"] if tab == "review" else CleanedSong.objects.filter(
+            station=station, status__in=(*CleanedSong.REVIEW_STATUSES, "verified"),
         )
+        source = get_object_or_404(sources, pk=song_review_id(request.GET["merge_song"]))
         result["merge_source"] = source
         search = request.GET.get("merge_q", "").strip()[:100]
         if search:
@@ -408,7 +417,7 @@ def song_review_id(key):
 
 
 @transaction.atomic
-def staff_song_review(request):
+def staff_song_review(request, *, pending_only):
     user = request.user
     user.staff_access = get_object_or_404(StaffAccess.objects.select_for_update(), user=user)
     scope = workspace_scope(request)
@@ -423,7 +432,8 @@ def staff_song_review(request):
     try:
         resolved = review_song(
             scope["selected_station"].pk, user, song_id, decision, target_id=target_id,
-            artist=request.POST.get("artist"), title=request.POST.get("title"), station_only=True,
+            artist=request.POST.get("artist"), title=request.POST.get("title"),
+            station_only=True, pending_only=pending_only,
         )
     except CleanedSong.DoesNotExist as exc:
         raise Http404 from exc
@@ -443,9 +453,36 @@ def staff_song_review(request):
 
 
 @transaction.atomic
+def staff_flag_review(request):
+    from apps.dashboard.show_management import resolve_flagged_vote
+
+    user = request.user
+    if not user.is_superuser:
+        user.staff_access = get_object_or_404(StaffAccess.objects.select_for_update(), user=user)
+    require_privilege(user, "view_review")
+    require_privilege(user, "review")
+    scope = workspace_scope(request)
+    flag = get_object_or_404(
+        scope["flag_scope"], pk=song_review_id(request.POST.get("flag", "")),
+    )
+    lock_station(flag.station)
+    if flag.chart_show_id and flag.chart_show.is_archived:
+        raise PermissionDenied
+    try:
+        state, _ = resolve_flagged_vote(flag.station, flag.pk, request.POST.get("decision"), user)
+    except SuspectedSpamVote.DoesNotExist:
+        messages.info(request, "This vote has already been reviewed.")
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Vote released for processing." if state == "released" else "Flagged vote dismissed.")
+    return redirect(request.get_full_path())
+
+
+@transaction.atomic
 def show_action(request, show):
     action = request.POST.get("action")
-    if action not in ("publish", "shows", "review"):
+    if action not in ("publish", "shows"):
         raise PermissionDenied
     if not request.user.is_superuser:
         grant = get_object_or_404(
@@ -464,10 +501,8 @@ def show_action(request, show):
         permitted(request.user, right) for right in ("view_overview", "view_shows")
     ):
         raise PermissionDenied
-    if action in ("shows", "review"):
-        require_privilege(
-            request.user, {"shows": "view_shows", "review": "view_review"}[action]
-        )
+    if action == "shows":
+        require_privilege(request.user, "view_shows")
     require_privilege(request.user, action)
     lock_station(show.station)
     show.refresh_from_db()
@@ -482,18 +517,6 @@ def show_action(request, show):
                 show.chart_size,
                 show.kind,
                 show,
-            )
-        elif action == "review":
-            from apps.dashboard.show_management import resolve_flagged_vote
-
-            key = request.POST.get("flag", "")
-            if not key.isdecimal() or len(key) > 18:
-                raise Http404
-            flag = get_object_or_404(
-                SuspectedSpamVote, pk=int(key), chart_show=show, station=show.station
-            )
-            resolve_flagged_vote(
-                show.station, flag.pk, request.POST.get("decision"), request.user
             )
         else:
             presenter = request.POST.get("presenter", "").strip()
@@ -510,8 +533,6 @@ def show_action(request, show):
                 action="show_updated",
                 details={"chart_show_id": show.pk, "daily_limit": limit},
             )
-    except SuspectedSpamVote.DoesNotExist:
-        messages.error(request, "This vote has already been reviewed.")
     except ValueError as exc:
         messages.error(request, str(exc))
     else:

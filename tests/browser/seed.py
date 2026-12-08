@@ -1,7 +1,8 @@
 """Run via manage.py shell on an empty development database for browser checks."""
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from apps.voting.models import CleanedSong, VoteJob
+from apps.voting.models import CleanedSong, SuspectedSpamVote, VoteJob
+from django.utils import timezone
 from apps.voting.services import VotingService
 from apps.voting.worker import run_one
 from apps.voting.pipeline import review_song
@@ -33,3 +34,11 @@ for song in CleanedSong.objects.all()[:3]:
 from apps.accounts.models import AccountProfile
 staff = get_user_model().objects.create_user('ui-staff', password='local-staff-test-only')
 AccountProfile.objects.create(user=staff, station='radio_zimbabwe')
+CleanedSong.objects.create(
+    station="central_radio", artist="Review Fixture", title="Pending Example",
+    canonical_name="Review Fixture - Pending Example", status="pending",
+)
+SuspectedSpamVote.objects.create(
+    station="central_radio", provider="sms", message_id="browser-unassigned-flag",
+    vote_text="Review Fixture - Held Vote", reason="rate", received_at=timezone.now(),
+)
