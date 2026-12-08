@@ -1,0 +1,7 @@
+{% extends "accounts/staff_base.html" %}
+{% block content %}
+<h1>Song catalogue</h1>
+<p>{{ selected_station.name }}</p>
+{% include "accounts/catalogue_tools.html" %}
+<a class="button secondary" href="{% url 'dashboard' %}?section=catalogue&amp;station={{ selected_station.pk|urlencode }}">Back to song catalogue</a>
+{% endblock %}

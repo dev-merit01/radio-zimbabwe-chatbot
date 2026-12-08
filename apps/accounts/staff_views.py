@@ -177,6 +177,27 @@ def staff_accounts(request):
 
 @login_required
 @require_http_methods(["GET", "POST"])
+def station_catalogue(request):
+    require_privilege(request.user, "add_songs")
+    station = getattr(request, "admin_station", None)
+    if not station or request.GET.get("station") != station:
+        raise PermissionDenied
+    if request.method == "GET" and request.GET.get("template") == "songs":
+        return catalogue_template(request.user)
+    context = {
+        "server_workspace": True,
+        "selected_station": get_object_or_404(BroadcastStation, pk=station),
+        "rights": ["add_songs"],
+    }
+    if request.method == "POST":
+        response = catalogue_action(request, context)
+        if response is not None:
+            return response
+    return render(request, "accounts/station_catalogue.html", context)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
 def staff_home(request):
     user = request.user
     grant = access_for(user)

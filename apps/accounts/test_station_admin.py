@@ -70,12 +70,41 @@ class StationAdminTests(TestCase):
         self.assertEqual([item["id"] for item in response.json()["items"]], [self.local.pk])
         self.assertEqual(self.client.get("/api/workspace/overview", {"show_id": self.foreign_show.pk},
                                          **self.header).status_code, 403)
-        for path in ("multiplier", "shows/multiplier", "intelligence", "intelligence/save", "publish",
+        for path in ("multiplier", "shows/multiplier", "intelligence", "intelligence/save", "intelligence/voting-policy", "publish",
                      "shows/archive", "shows/save", "presenters/assign", "stations/update"):
             self.assertEqual(self.client.get("/api/workspace/" + path, **self.header).status_code, 403)
             self.assertEqual(self.post("/api/workspace/" + path, {}).status_code, 403)
         self.assertEqual(self.post(f"/api/workspace/songs/{self.local.pk}/review",
                                    {"action": "merge", "target_id": self.foreign.pk}).status_code, 403)
+
+    def test_add_and_import_verified_songs_within_assigned_station(self):
+        from .test_catalogue_import import sheet
+
+        overview = self.client.get("/api/workspace/overview", {"show_id": self.show.pk}, **self.header)
+        self.assertTrue(overview.json()["can_add"])
+        self.assertNotIn("vote_multiplier", overview.json())
+        add = "/api/workspace/songs/add"
+        entry = {"artist": "Test Band", "title": "Morning"}
+        self.assertEqual(self.post(add, entry).status_code, 201)
+        self.assertEqual(self.post(add, entry).status_code, 409)
+        url = f"/accounts/staff/catalogue/?station={self.station}&tool=import"
+        self.assertContains(self.client.get(url), "Import Excel")
+        self.assertIn(".xlsx", self.client.get(url + "&template=songs")["Content-Disposition"])
+        result = self.client.post(url, {"action": "preview_songs", "workbook": sheet([
+            ("Artist", "Song title"), ("Test Band", "Morning"), ("Test Band", "Evening"),
+        ])})
+        self.assertEqual(result.context["import_preview"]["counts"]["existing"], 1)
+        confirm = {"action": "import_songs", "preview_token": result.context["preview_token"]}
+        self.assertContains(self.client.post(url.replace(self.station, self.other), confirm), "expired or changed")
+        for _ in range(2):
+            self.assertEqual(self.client.post(url, confirm).status_code, 302)
+        songs = CleanedSong.objects.filter(artist="Test Band")
+        self.assertEqual(songs.count(), 2)
+        self.assertEqual(songs.filter(station=self.station, status="verified").count(), 2)
+        self.grant.stations.remove(self.station)
+        self.assertEqual(self.post(add, entry).status_code, 403)
+        self.assertEqual(self.client.post(url, confirm).status_code, 403)
+        self.assertEqual(self.client.get(url + "&template=songs").status_code, 403)
 
     def test_staff_lifecycle_and_shared_lock(self):
         create = "/api/admin/create-staff"
