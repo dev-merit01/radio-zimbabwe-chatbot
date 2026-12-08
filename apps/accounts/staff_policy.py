@@ -28,7 +28,7 @@ DEFAULTS = {
     Role.PRESENTER: ("view_overview", "view_shows", "view_eligible", "catalogue", "eligible", "publish_eligible", "export", "archives"),
     Role.MANAGER: ("view_overview", "view_shows", "view_eligible", "view_review", "catalogue", "publish_eligible", "incoming", "archives", "eligible", "export", "review", "publish", "shows", "verify_songs"),
     Role.DIRECTOR: ("view_overview", "view_shows", "incoming", "export", "archives"),
-    Role.STATION_ADMIN: ("view_overview", "view_shows", "view_eligible", "incoming", "view_review", "catalogue", "archives", "review", "verify_songs", "presenters", "staff"),
+    Role.STATION_ADMIN: ("view_overview", "view_shows", "view_eligible", "incoming", "view_review", "catalogue", "add_songs", "archives", "review", "verify_songs", "presenters", "staff"),
     Role.ADMIN: tuple(key for key in PRIVILEGES if key not in ("eligible", "publish_eligible", "verify_songs")),
 }
 

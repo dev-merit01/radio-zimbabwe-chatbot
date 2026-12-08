@@ -43,6 +43,7 @@
     online = false,
     permissions = {},
     timer;
+  const canOpenSection = (section) => !stationAdmin || !["multiplier", "intelligence"].includes(section);
   const adminSections = ["stations", "intelligence", "multiplier", "activity", "connections"];
   const titles = {
     overview: "Voting overview",
@@ -317,7 +318,7 @@
         );
         let rows = d.items.map((r) =>
           incoming
-            ? `<tr><td>${esc(r.text)}</td><td><strong>${esc(r.source_label || r.source || r.channel)}</strong></td><td>${esc(r.listener)}</td><td>${esc(new Date(r.received_at).toLocaleString())}</td>${permissions.can_review ? '<td>' + btn("Edit", "vote-edit", r.id) + btn("Verify", "vote-verify", r.id) + btn("Reject", "vote-reject", r.id) + btn("Merge", "vote-merge", r.id) + '</td>' : ""}</tr>`
+            ? `<tr><td>${esc(r.text)}</td><td><strong>${esc(r.source_label || r.source || r.channel)}</strong></td><td>${esc(r.listener)}</td><td>${esc(new Date(r.received_at).toLocaleString())}</td>${permissions.can_review ? '<td><div class="row-actions vote-actions">' + btn("Edit", "vote-edit", r.id) + btn("Verify", "vote-verify", r.id) + btn("Reject", "vote-reject", r.id) + btn("Merge", "vote-merge", r.id) + '</div></td>' : ""}</tr>`
             : `<tr><td><strong>${esc(r.title)}</strong><br>${esc(r.artist)}<br><small>Song ID: ${r.id} · Catalogue year ${esc(r.catalogue_year)}</small></td>${permissions.can_review ? `<td>${num(r.votes)}</td>` : ''}<td>${esc(r.status)}</td>${permissions.can_review ? `<td><div class="row-actions">${btn("Edit", "edit", r.id) + (r.status === "verified" ? "" : btn("Verify", "verified", r.id)) + btn("Reject", "rejected", r.id) + btn("Merge", "merge", r.id)}</div></td>` : ''}</tr>`,
         );
         html = panel(
@@ -343,7 +344,7 @@
             pager(d),
           incoming && permissions.can_record_vote ? btn("Record vote", "record-vote") :
           !incoming && permissions.can_add ? btn("Add song", "add") +
-            (page === "catalogue" ? ` <a class="button secondary" href="/accounts/staff/?tab=catalogue&amp;station=${encodeURIComponent(overview.station)}&amp;tool=import#import-songs">Import Excel</a>` : "") : "",
+            (page === "catalogue" ? ` <a class="button secondary" href="${stationAdmin ? "/accounts/staff/catalogue/?" : "/accounts/staff/?tab=catalogue&amp;"}station=${encodeURIComponent(overview.station)}&amp;tool=import#import-songs">Import Excel</a>` : "") : "",
         );
         window.studioSongs = d.items;
         if (incoming) {
@@ -755,12 +756,12 @@
           if (current !== generation) return;
           window.studioSpam = flagged.items;
           html += '<div class="show-settings-grid">' +
-            '<section class="panel show-settings-panel" aria-labelledby="show-multiplier-title">' +
+            (showsData.is_admin ? '<section class="panel show-settings-panel" aria-labelledby="show-multiplier-title">' +
               '<div class="show-settings-head"><h2 id="show-multiplier-title">Station vote multiplier</h2>' +
-                (stationAdmin ? '</div>' : '<span class="show-multiplier-current">×' + activeVoteMultiplier + '</span></div>') +
+                '<span class="show-multiplier-current">×' + activeVoteMultiplier + '</span></div>' +
               '<p>Applies to the selected station and all its chart shows. Listener votes remain unchanged; charts display weighted points separately. Published editions keep their saved multiplier.</p>' +
               btn("Change multiplier", "station-multiplier") +
-            '</section>' +
+            '</section>' : '') +
             '<section class="panel show-settings-panel" aria-labelledby="show-code-policy-title">' +
               '<div class="show-settings-head"><h2 id="show-code-policy-title">Voting code settings</h2>' +
                 '<span class="show-status show-status--' + (showsData.require_codes ? "live" : "scheduled") + '">' +
@@ -854,7 +855,7 @@
           ["connections", "Connections & queues", "Provider status and background jobs"],
           ["activity", "Activity history", "Recorded changes and publications"],
         ];
-        html = `<nav class="admin-tools" aria-label="Administration tools">${controls.map(([key, label, description]) =>
+        html = `<nav class="admin-tools" aria-label="Administration tools">${controls.filter(([key]) => canOpenSection(key)).map(([key, label, description]) =>
           `<button type="button" data-page="${key}"><strong>${label}</strong><small>${description}</small><span aria-hidden="true">→</span></button>`
         ).join("")}</nav><div class="admin-metrics">${[
           ["Listener votes", num(d.summary.votes), stationAdmin ? "Selected station · all time" : "All stations · all time"],
@@ -867,7 +868,7 @@
         ${panel("Accounts & access", `<div class="admin-section-intro"><p>Approve access for the station shown. Account management includes station assignments, password resets and deactivation.</p></div>` + table(["Team member", "Assigned station", "Access", "Action"], d.accounts.map(u => `<tr><td><strong>${esc(u.name || u.username)}</strong><br><small>@${esc(u.username)}</small></td><td>${esc(u.station)}</td><td><span class="access-badge ${u.active ? "" : "pending"}">${u.active ? "Active" : "Awaiting activation"}</span></td><td>${stationAdmin ? (u.managed_by_super_admin ? '🔒 Managed by Super Admin' : '<a class="account-link" href="/accounts/staff/accounts/?station=' + encodeURIComponent(stationId) + '&amp;edit=' + u.staff_id + '">Manage account →</a>') : u.active ? '<a class="account-link" href="/admin/auth/user/' + u.id + '/change/">Manage account →</a>' : btn("Approve access", "approve-account", u.id)}</td></tr>`)), stationAdmin ? '<a class="button secondary" href="/accounts/staff/accounts/">Manage accounts</a>' : '<a class="button secondary" href="/admin/auth/user/">Manage accounts</a>' )}
         </div><aside class="admin-aside">
         <section class="admin-station-focus"><span class="studio-kicker">CURRENT WORKSPACE</span><h2>${esc(selected?.name)}</h2><p>These controls apply to this station.</p></section>
-        ${panel("Station controls", `<div class="admin-action-list"><button data-page="review"><strong>Review music <span>→</span></strong><small>Edit, verify, reject or merge songs.</small></button><button data-action="publish"><strong>Publish selected chart <span>→</span></strong><small>Save the final positions for the selected edition.</small></button><button data-page="shows"><strong>Manage chart shows <span>→</span></strong><small>Choose the year-end chart show before publishing.</small></button><button data-page="shows"><strong>Review suspected spam <span>→</span></strong><small>Flagged votes across the selected station: ${num(selected?.spam || 0)}.</small></button><button data-action="station-multiplier"><strong>Station vote multiplier <span>→</span></strong><small>Configure weighted points for the selected station (×1–×10).</small></button><button data-page="archives"><strong>Chart archives <span>→</span></strong><small>Revisit and export saved editions.</small></button><button data-action="station-password"><strong>Station password <span>→</span></strong><small>Manage access when switching stations.</small></button></div>`)}
+        ${panel("Station controls", `<div class="admin-action-list"><button data-page="review"><strong>Review music <span>→</span></strong><small>Edit, verify, reject or merge songs.</small></button><button data-action="publish"><strong>Publish selected chart <span>→</span></strong><small>Save the final positions for the selected edition.</small></button><button data-page="shows"><strong>Manage chart shows <span>→</span></strong><small>Choose the year-end chart show before publishing.</small></button><button data-page="shows"><strong>Review suspected spam <span>→</span></strong><small>Flagged votes across the selected station: ${num(selected?.spam || 0)}.</small></button>${permissions.is_admin ? '<button data-action="station-multiplier"><strong>Station vote multiplier <span>→</span></strong><small>Configure weighted points for the selected station (×1–×10).</small></button>' : ''}<button data-page="archives"><strong>Chart archives <span>→</span></strong><small>Revisit and export saved editions.</small></button><button data-action="station-password"><strong>Station password <span>→</span></strong><small>Manage access when switching stations.</small></button></div>`)}
 
         </aside></div>`;
       } else if (page === "multiplier") {
@@ -1086,6 +1087,7 @@
     }
   }
   function navigate(next) {
+    if (!canOpenSection(next)) next = "overview";
     if (document.body.hasAttribute("data-server-workspace")) {
       location.assign("/?section=" + encodeURIComponent(next));
       return;
@@ -1118,7 +1120,7 @@
       connections: "Provider setup, background workers and processing queues.",
       multiplier: "Weighted scoring for the selected station.",
     }[page];
-    if (stationAdmin && page === "catalogue") $("page-description").textContent = "Review songs for the selected station.";
+    if (stationAdmin && page === "catalogue") $("page-description").textContent = "Add songs, import Excel workbooks and review songs for the selected station.";
     if (stationAdmin && page === "administration") $("page-description").textContent = "Manage accounts and oversee voting at this station.";
     document
       .querySelectorAll("[data-page]")
@@ -1552,8 +1554,7 @@
         () => api("workspace/shows/archive", {id: Number(id)}));
       return;
     }
-    if (action === "station-multiplier" && stationAdmin) { navigate("multiplier"); return; }
-    if (action === "station-multiplier") {
+    if (action === "station-multiplier" && permissions.is_admin) {
       const options = Array.from({length: 10}, (_, i) =>
         '<option value="' + (i + 1) + '"' +
         (activeVoteMultiplier === i + 1 ? ' selected' : '') +

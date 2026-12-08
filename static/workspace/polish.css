@@ -43,6 +43,8 @@
   vertical-align: top;
 }
 .airvote-workspace .table-wrap td .row-actions { flex-wrap: wrap; }
+.airvote-workspace .vote-actions { gap: 8px; justify-content: flex-start; }
+.airvote-workspace .vote-actions .button { min-height: 44px; min-width: 44px; font-size: 12px; }
 .airvote-workspace .record-search .searchbox {
   display: flex;
   align-items: center;

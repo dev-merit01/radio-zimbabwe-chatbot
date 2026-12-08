@@ -48,7 +48,7 @@ urlpatterns = [
     path("workspace/votes", workspace.submit_vote),
     path("workspace/overview", workspace.overview),
     path("workspace/songs", workspace.songs),
-    path("workspace/songs/add", workspace.add_song),
+    path("workspace/songs/add", workspace.add_song, name="song_add"),
     path("workspace/songs/<int:song_id>/review", workspace.review, name="song_review"),
     path("workspace/incoming", workspace.incoming),
     path("workspace/source-analytics", workspace.source_analytics),

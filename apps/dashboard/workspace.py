@@ -96,6 +96,7 @@ def page(request, qs):
 @api_access()
 def overview(request):
     station = get_active_station(request)
+    can_add = request.user.is_superuser or (hasattr(request, "admin_station") and permitted(request.user, "add_songs"))
     multiplier = station_multiplier(station)
     today = timezone.localdate()
     from apps.charts.periods import week_dates
@@ -122,7 +123,7 @@ def overview(request):
             "today": str(today),
             "can_record_vote": request.user.has_perm("voting.add_rawvote"),
             "can_review": request.user.is_superuser or hasattr(request, "admin_station"),
-            "can_add": request.user.is_superuser,
+            "can_add": can_add,
             "can_publish": request.user.is_superuser,
             "can_export": not access_for(request.user) or permitted(request.user, "export"),
             "received": votes.count(), "verified_votes": sum(totals.values()),
@@ -163,7 +164,7 @@ def overview(request):
             "today": str(today),
             "can_record_vote": request.user.has_perm("voting.add_rawvote"),
             "can_review": request.user.is_superuser or hasattr(request, "admin_station"),
-            "can_add": request.user.is_superuser,
+            "can_add": can_add,
             "can_publish": request.user.is_superuser,
             "can_export": not access_for(request.user) or permitted(request.user, "export"),
             "received": votes.count(),
@@ -277,7 +278,7 @@ def review(request, song_id):
 
 
 @require_POST
-@api_access("voting.add_cleanedsong")
+@api_access("voting.add_cleanedsong", station_admin_right="add_songs")
 def add_song(request):
     data = json.loads(request.body)
     from apps.voting.catalogue_additions import add_verified, song_names
