@@ -1,16 +1,17 @@
 "use strict";
 (() => {
   const form = document.getElementById("report-filters");
-  if (!form) return;
-  const apply = document.getElementById("apply-report");
-  if (apply) apply.hidden = true;
-  form.addEventListener("change", event => {
-    if (event.target.name === "station" || (event.target.name === "archived" && !event.target.checked)) {
-      form.elements.show.value = "";
-      if (form.elements.tab?.value === "chart") form.elements.tab.value = "overview";
-    }
-    form.requestSubmit();
-  });
+  if (form) {
+    const apply = document.getElementById("apply-report");
+    if (apply) apply.hidden = true;
+    form.addEventListener("change", event => {
+      if (event.target.name === "station" || (event.target.name === "archived" && !event.target.checked)) {
+        if (form.elements.show) form.elements.show.value = "";
+        if (form.elements.tab?.value === "chart") form.elements.tab.value = "overview";
+      }
+      form.requestSubmit();
+    });
+  }
   // Refresh read-only panels without disturbing programme editors or keyboard focus.
   if (!document.getElementById("report-body") || document.getElementById("scoped-eligible-editor")) return;
   const dirty = new WeakSet();
@@ -23,7 +24,7 @@
   let pending = false;
   async function refresh() {
     const body = document.getElementById("report-body");
-    if (pending || document.hidden || editing(body)) return;
+    if (!body || pending || document.hidden || editing(body)) return;
     pending = true;
     try {
       const response = await fetch(location.href, {headers: {"X-AirVote-Fragment": "report"}, cache: "no-store"});

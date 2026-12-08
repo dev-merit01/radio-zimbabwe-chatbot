@@ -603,6 +603,7 @@ class CleanedSong(models.Model):
     broadcaster, while pending and rejected entries are reviewed locally. Legacy SongCatalog/StationSong tables are not used by AirVote.
     """
 
+    REVIEW_STATUSES = ("pending", "unidentified")
     STATUS_CHOICES = (
         ("pending", "Pending Review"),
         ("verified", "Verified"),

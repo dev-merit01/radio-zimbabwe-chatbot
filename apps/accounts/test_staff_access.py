@@ -486,6 +486,44 @@ class StaffAccessTests(TestCase):
             {"edit", "rejected", "merge"},
         )
 
+    def test_manager_queue_recovers_legacy_songs_and_unassigned_flags_in_scope(self):
+        from django.utils import timezone
+        from apps.voting.models import SuspectedSpamVote
+
+        self.create("manager")
+        songs = [CleanedSong.objects.create(
+            station=station, artist="Queue Artist", title=title,
+            canonical_name=f"Queue Artist - {title}", status="unidentified",
+        ) for station, title in ((self.station.pk, "Local Legacy Recording"),
+                                 (self.other.station, "Foreign Legacy Recording"))]
+        flags = [SuspectedSpamVote.objects.create(
+            station=station, provider="sms", message_id=f"unassigned-{station}",
+            text=f"Unassigned message {station} +263 700 000 000", received_at=timezone.now(),
+        ) for station in (self.station.pk, self.other.station)]
+        review = self.home + "?tab=review"
+        queue = self.client.get(review)
+        self.assertEqual(queue.context["queue_count"], 2)
+        self.assertContains(queue, songs[0].title)
+        self.assertContains(queue, f"Unassigned message {self.station.pk} ••••")
+        self.assertNotContains(queue, "+263 700 000 000")
+        self.assertNotContains(queue, songs[1].title)
+        self.assertNotContains(queue, f"Unassigned message {self.other.station}")
+        self.assertNotContains(self.client.get(f"{review}&show={self.show.pk}"), f"Unassigned message {self.station.pk}")
+        search = self.client.get(review + "&q=legacy+recording")
+        self.assertContains(search, songs[0].title)
+        self.assertNotContains(search, f"Unassigned message {self.station.pk}")
+        action = {"action": "review", "flag": flags[1].pk, "decision": "dismiss"}
+        self.assertEqual(self.client.post(review, action).status_code, 404)
+        self.assertRedirects(self.client.post(review, {**action, "flag": flags[0].pk}), review)
+        flags[0].refresh_from_db()
+        self.assertEqual(flags[0].state, "dismissed")
+        verify = {"action": "song_review", "song": songs[0].pk, "decision": "verified"}
+        self.assertRedirects(self.client.post(review, verify), review)
+        self.assertEqual(self.client.post(review, {**verify, "decision": "rejected"}).status_code, 404)
+        songs[0].refresh_from_db()
+        self.assertEqual(songs[0].status, "verified")
+        self.assertEqual(self.client.get(review).context["queue_count"], 0)
+
     def test_song_management_upgrade_preserves_read_only_and_show_scoped_grants(self):
         # Seed legacy grants as stored before the station-wide role policy.
         def legacy_manager(username, privileges, show_only=False):

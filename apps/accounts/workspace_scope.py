@@ -1,6 +1,6 @@
 """Resolve the current station, programme and navigation from the staff grant."""
 
-from django.db.models import F
+from django.db.models import F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 
@@ -50,22 +50,17 @@ def workspace_scope(request):
     if station:
         options = options.filter(station=station.pk)
     selected = options.filter(pk=show.pk) if show else options
-    flags = (
-        SuspectedSpamVote.objects.filter(
-            chart_show__in=selected, station=F("chart_show__station"), state="pending"
-        )
-        .select_related("chart_show")
-        .order_by("received_at", "pk")
-    )
+    station_manager = bool(fixed_station and not fixed_show)
+    flag_filter = Q(chart_show__in=selected, station=F("chart_show__station"))
+    if station_manager and station and not show:
+        flag_filter |= Q(station=station.pk, chart_show__isnull=True)
+    flag_scope = SuspectedSpamVote.objects.filter(flag_filter)
+    flags = flag_scope.filter(state="pending").select_related("chart_show").order_by("received_at", "pk")
     pending_songs = None
-    if (
-        station
-        and grant
-        and grant.role == Role.MANAGER
-    ):
+    if station_manager and station:
         pending_songs = CleanedSong.objects.filter(
-            station=station.pk, status="pending"
-        ).order_by("artist", "title", "pk")
+            station=station.pk, status__in=CleanedSong.REVIEW_STATUSES,
+        ).order_by("created_at", "pk")
     nav = [
         (key, title, icon)
         for key, title, icon, right in SECTIONS
@@ -83,11 +78,12 @@ def workspace_scope(request):
         "selected_shows": selected,
         "fixed_station": fixed_station,
         "fixed_show": fixed_show,
-        "station_manager": bool(fixed_station and not fixed_show),
+        "station_manager": station_manager,
         "archived": archived,
         "report_station_logo": (station.logo_url or fallback) if station else "",
         "report_station_logo_fallback": fallback,
         "workspace_nav": nav,
+        "flag_scope": flag_scope,
         "flags_query": flags,
         "pending_songs_query": pending_songs,
         "queue_count": (

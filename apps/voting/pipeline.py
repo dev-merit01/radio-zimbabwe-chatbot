@@ -629,7 +629,7 @@ def process_vote_with_ai(vote):
 
 def review_song(
     station, actor, song_id, action, target_id=None, artist=None, title=None,
-    *, station_only=False, automatic_source=None,
+    *, station_only=False, pending_only=False, automatic_source=None,
 ):
     from .models import EditionCandidate
 
@@ -642,7 +642,9 @@ def review_song(
         if station_only:
             if action not in {"edit", "verified", "rejected", "merge"}:
                 raise ValueError("Unknown station song action.")
-            statuses = ("pending", "unidentified") if action == "verified" else ("pending", "unidentified", "verified")
+            statuses = CleanedSong.REVIEW_STATUSES
+            if not pending_only and action != "verified":
+                statuses += ("verified",)
             song = CleanedSong.objects.get(pk=song_id, station=station, status__in=statuses)
             from .models import LearnedAlias, StationRecordingRedirect
             if (

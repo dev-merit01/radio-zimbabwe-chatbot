@@ -66,3 +66,113 @@ html[data-theme="dark"] .report-shell { --accent: #86bcff; --tint: #233d59; --ti
 @media(min-height:620px) {
   .report-filters { position:sticky; top:0; z-index:2; box-shadow:0 3px 12px rgb(13 40 78 / 5%); }
 }
+
+.report-shell .button { min-height: 42px; text-decoration: none; }
+.report-shell :is(button, input, summary):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.report-shell .scope-heading {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 16px;
+}
+.report-shell .scope-identity { overflow-wrap: anywhere; }
+.report-shell .scope-identity span:empty,
+.report-update span:empty { display: none; }
+.report-shell .report-cta { max-width: 100%; white-space: normal; }
+.report-controls, .report-field-grid, .review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .65rem;
+  align-items: end;
+}
+.report-controls { padding: 0 0 .9rem; border: 0; }
+.report-controls label, .report-field-grid label {
+  display: grid;
+  gap: .35rem;
+  flex: 1 1 13rem;
+  min-width: 0;
+  color: var(--ink);
+  font-size: .85rem;
+  font-weight: 650;
+}
+.report-controls :is(input:not([type=hidden]), select),
+.report-field-grid input:not([type=hidden]) {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: .55rem .7rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-sizing: border-box;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+.report-controls > a { align-self: center; }
+.report-section .workspace-record {
+  display: grid;
+  gap: .65rem;
+  min-width: 0;
+  padding: 1rem 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.report-section .workspace-record p { margin: 0; }
+.report-section .workspace-record > a { font-size: 1rem; text-decoration: none; }
+.report-section summary { width: fit-content; padding-block: .4rem; cursor: pointer; font-weight: 650; }
+.report-section details[open] > .report-field-grid { margin-top: .5rem; }
+.report-section .review-actions { align-items: center; }
+.review-queue { display: grid; gap: 1rem; }
+.review-queue .report-controls { padding-bottom: 0; }
+.review-group, .merge-panel {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0 clamp(.75rem, 2vw, 1.25rem);
+}
+.review-heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: 1rem 0;
+}
+.report-shell .review-heading h3,
+.report-shell .merge-panel h3 { margin: 0; }
+.review-heading p, .review-record-heading p, .report-section .review-reason { font-size: .85rem; }
+.review-heading p { margin-bottom: 0; }
+.review-count {
+  padding: .3em .65em;
+  border-radius: 10px;
+  background: var(--tint);
+  color: var(--tint-text);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.review-record-heading h4 { margin: 0 0 .2rem; color: var(--ink); font-size: 1rem; }
+.review-group .feed-pager, .report-section > .feed-pager { padding: .8rem 0; border-top: 1px solid var(--line); }
+.report-section .report-empty { border-top: 1px solid var(--line); margin: 0; padding: 1rem 0; }
+.merge-panel { padding-top: 1rem; padding-bottom: .85rem; overflow-wrap: anywhere; }
+.merge-panel .report-controls { padding: .55rem 0; }
+.merge-panel .merge-target { flex-wrap: wrap; }
+.accounts-workspace .notice-error { color: var(--danger, #b33838); }
+.report-shell .staff-chart table { margin: .85rem 0; width: 100%; }
+.report-shell .staff-chart :is(th, td) { padding: .65rem; text-align: start; overflow-wrap: anywhere; }
+.report-shell .staff-chart :is(th, td):last-child { text-align: end; }
+
+@media (max-width: 540px) {
+  .report-shell .vote-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .55rem; }
+  .report-controls label, .report-field-grid label { flex-basis: 100%; }
+  .report-shell .review-actions > .button { flex: 1 1 auto; }
+}
+
+@media (min-width: 1120px) {
+  .review-queue:has(#pending-heading) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .review-queue > :is(.report-controls, .merge-panel) { grid-column: 1 / -1; }
+}

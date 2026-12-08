@@ -1,0 +1,63 @@
+<form method="get" role="search" aria-label="Review queue" class="report-controls">
+  <input type="hidden" name="tab" value="review">
+  {% if selected_station %}<input type="hidden" name="station" value="{{ selected_station.pk }}">{% endif %}
+  {% if show %}<input type="hidden" name="show" value="{{ show.pk }}">{% endif %}
+  {% if archived %}<input type="hidden" name="archived" value="1">{% endif %}
+  <label>Search the queue <input type="search" name="q" maxlength="100" value="{{ request.GET.q }}" placeholder="Artist, song or vote text"></label>
+  <button class="button secondary">Search</button>
+  {% if request.GET.q %}<a href="{% querystring q=None page=None song_page=None %}">Clear search</a>{% endif %}
+</form>
+
+{% if pending_songs != None %}
+<section class="review-group" aria-labelledby="pending-heading">
+  <header class="review-heading">
+    <div><h3 id="pending-heading">Songs to verify</h3><p>Song entries for all chart shows at {{ selected_station.name }}.</p></div>
+    <span class="review-count">{{ pending_songs.paginator.count }}</span>
+  </header>
+  {% for song in pending_songs %}
+  <article class="workspace-record">
+    <div class="review-record-heading"><h4>{{ song.title }}</h4><p>{{ song.artist }} · Catalogue year {{ song.catalogue_year }}</p></div>
+    {% include "accounts/staff_song_actions.html" %}
+  </article>
+  {% empty %}<p class="report-empty">{% if request.GET.q %}No songs match this search.{% else %}No songs awaiting verification.{% endif %}</p>{% endfor %}
+  {% if pending_songs.has_other_pages %}
+  <nav class="feed-pager" aria-label="Pending song pages">
+    {% if pending_songs.has_previous %}<a href="{% querystring song_page=pending_songs.previous_page_number %}#pending-heading">Previous</a>{% endif %}
+    <span>Page {{ pending_songs.number }} of {{ pending_songs.paginator.num_pages }}</span>
+    {% if pending_songs.has_next %}<a href="{% querystring song_page=pending_songs.next_page_number %}#pending-heading">Next</a>{% endif %}
+  </nav>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="review-group" aria-labelledby="flagged-heading">
+  <header class="review-heading">
+    <div><h3 id="flagged-heading">Flagged votes</h3><p>{% if show %}{{ show.name }}{% else %}Votes held for manual review.{% endif %}</p></div>
+    <span class="review-count">{{ records.paginator.count }}</span>
+  </header>
+  {% for flag in records %}
+  <article class="workspace-record">
+    <div class="review-record-heading">
+      <h4>{{ flag.display_text|default:"Vote text unavailable" }}</h4>
+      <p>{% if flag.chart_show %}{{ flag.chart_show.name }}{% else %}No chart show assigned{% endif %} · {{ flag.received_at|date:"d M Y H:i" }}</p>
+    </div>
+    {% if flag.reason %}<p class="review-reason">{% if flag.reason == 'rapid_burst' %}Several votes arrived in quick succession.{% elif flag.reason == 'repeated_identical_vote' %}The same vote was submitted repeatedly.{% else %}Flag reason: {{ flag.reason }}{% endif %}</p>{% endif %}
+    {% if 'review' in rights and not flag.chart_show.is_archived %}
+    <form method="post" class="review-actions">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="review">
+      <input type="hidden" name="flag" value="{{ flag.pk }}">
+      <button class="button secondary" name="decision" value="release">Release vote</button>
+      <button class="button danger" name="decision" value="dismiss">Dismiss vote</button>
+    </form>
+    {% elif flag.chart_show.is_archived %}<p>Review closed for this archived show.</p>{% endif %}
+  </article>
+  {% empty %}<p class="report-empty">{% if request.GET.q %}No flagged votes match this search.{% else %}No flagged votes awaiting review.{% endif %}</p>{% endfor %}
+  {% if records.has_other_pages %}
+  <nav class="feed-pager" aria-label="Flagged vote pages">
+    {% if records.has_previous %}<a href="{% querystring page=records.previous_page_number %}#flagged-heading">Previous</a>{% endif %}
+    <span>Page {{ records.number }} of {{ records.paginator.num_pages }}</span>
+    {% if records.has_next %}<a href="{% querystring page=records.next_page_number %}#flagged-heading">Next</a>{% endif %}
+  </nav>
+  {% endif %}
+</section>

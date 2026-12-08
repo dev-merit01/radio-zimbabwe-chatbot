@@ -33,7 +33,8 @@
   let eligibleSearchSequence = 0, proposalSearchSequence = 0;
   let catalogueYear = "";
   let chartSize = 20, chartPeriod = "weekly";
-  let selectedShowId = null, showsCache = [], showPolicyEnabled = false, activeVoteMultiplier = 1;
+  const requestedShow = managerStudio ? Number(new URLSearchParams(location.search).get("show")) : null;
+  let selectedShowId = requestedShow, showsCache = [], showPolicyEnabled = false, activeVoteMultiplier = 1;
   let lastChartShowId = null;
   let selectedEditionId = null, eligibilityResults = [], eligibilityQuery = "", eligibilitySearched = false;
   let eligibilityCreateDate = null, eligibilityBroadcastDay = null, eligibilityShowName = "";

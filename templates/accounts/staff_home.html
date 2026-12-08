@@ -1,13 +1,13 @@
 {% extends "accounts/staff_base.html" %}{% load static %}
-{% block extra_head %}{{ block.super }}<link rel="stylesheet" href="{% static 'workspace/director.css' %}?v=station-rows-20261128">{% endblock %}
+{% block extra_head %}{{ block.super }}<link rel="stylesheet" href="{% static 'workspace/director.css' %}?v=manager-workspace-1">{% endblock %}
 {% block content %}
 <div class="report-shell">
 <header class="report-heading">
 <div><h1>{{ section_title }}</h1>{% if role_description %}<p>{{ role_description }}</p>{% endif %}</div>
 {% if tab == "overview" or tab == "incoming" %}<nav class="feed-filters" aria-label="Reporting period"><a href="{% querystring period='today' page=None %}"{% if period == 'today' %} aria-current="true"{% endif %}>Today</a><a href="{% querystring period='week' page=None %}"{% if period == 'week' %} aria-current="true"{% endif %}>Last 7 days</a></nav>{% endif %}</header>
 {% if station_manager and selected_station %}
-{% if tab == "incoming" %}<a class="button secondary" href="{% url 'dashboard' %}?section=incoming">Edit, verify, reject or merge votes</a>
-{% elif tab == "shows" %}<a class="button secondary" href="{% url 'dashboard' %}?section=shows">Manage chart shows and voting codes</a>{% endif %}
+{% if tab == "incoming" %}<a class="button primary report-cta" href="{% url 'dashboard' %}?section=incoming{% if show and not show.is_archived %}&amp;show={{ show.pk }}{% endif %}">Edit, verify, reject or merge votes</a>
+{% elif tab == "shows" %}<a class="button primary report-cta" href="{% url 'dashboard' %}?section=shows{% if show and not show.is_archived %}&amp;show={{ show.pk }}{% endif %}">Manage chart shows and voting codes</a>{% endif %}
 {% endif %}
 {% include "accounts/staff_report_body.html" %}
 </div>{% endblock %}
