@@ -28,6 +28,7 @@ DEFAULTS = {
     Role.PRESENTER: ("view_overview", "view_shows", "view_eligible", "catalogue", "eligible", "publish_eligible", "export", "archives"),
     Role.MANAGER: ("view_overview", "view_shows", "view_eligible", "view_review", "catalogue", "publish_eligible", "incoming", "archives", "eligible", "export", "review", "publish", "shows", "verify_songs"),
     Role.DIRECTOR: ("view_overview", "view_shows", "incoming", "export", "archives"),
+    Role.STATION_ADMIN: ("view_overview", "view_shows", "view_eligible", "incoming", "view_review", "catalogue", "archives", "review", "verify_songs", "presenters", "staff"),
     Role.ADMIN: tuple(key for key in PRIVILEGES if key not in ("eligible", "publish_eligible", "verify_songs")),
 }
 
@@ -38,6 +39,10 @@ def access_for(user):
 
 def permitted(user, privilege):
     grant = access_for(user)
+    if privilege == "publish":
+        return user.is_superuser
+    if not user.is_superuser and grant and grant.role == Role.STATION_ADMIN:
+        return privilege in DEFAULTS[Role.STATION_ADMIN]
     if grant and grant.role == Role.MANAGER and privilege in MANAGER_REVIEW_RIGHTS:
         return True
     return user.is_superuser or bool(grant and privilege in grant.privileges)
@@ -83,6 +88,8 @@ def stations_for(user):
 def grantable_roles(user):
     if user.is_superuser:
         return list(Role.values)
+    if access_for(user) and access_for(user).role == Role.STATION_ADMIN:
+        return [Role.PRESENTER, Role.MANAGER]
     if access_for(user) and access_for(user).role == Role.MANAGER:
         return []
     roles = []

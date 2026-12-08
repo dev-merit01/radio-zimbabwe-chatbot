@@ -165,7 +165,7 @@ def search_candidates(request):
 @require_GET
 @api_access()
 def list_editions(request):
-    if not request.user.is_superuser and not request_presenter_show(request):
+    if not request.user.is_superuser and not hasattr(request, "admin_station") and not request_presenter_show(request):
         return JsonResponse({"error": "Presenter assignment required."}, status=403)
     show = _show(request, request.GET.get("show_id") and
                  int(request.GET["show_id"]) if

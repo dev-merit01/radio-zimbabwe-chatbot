@@ -221,6 +221,8 @@ class ParserTests(TestCase):
 @override_settings(HYBRID_VOTE_MATCHING=True, AI_ALL_VOTES=True, ADAPTIVE_VOTE_LEARNING=True)
 class ParallelBacklogTests(TransactionTestCase):
     def test_four_concurrent_parses_apply_eight_votes_once(self):
+        from apps.accounts.models import BroadcastStation
+        BroadcastStation.objects.get_or_create(slug=STATION, defaults={"name": STATION, "is_active": True})
         gate = Barrier(4)
         for n in range(4):
             artist, title = f"Artist {n}", f"Song {n}"

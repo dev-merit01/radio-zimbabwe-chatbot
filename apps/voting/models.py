@@ -2,6 +2,7 @@ import re
 import uuid
 from zoneinfo import ZoneInfo
 from django.conf import settings
+from apps.accounts.fields import StationForeignKey
 from django.db import models
 from django.db.models.functions import ExtractYear, Now
 from django.utils import timezone
@@ -378,11 +379,9 @@ class RawVote(models.Model):
     voter_fingerprint = models.CharField(
         max_length=64, blank=True, default="", db_index=True,
     )
-    station = models.CharField(
-        max_length=32,
-        choices=Station.choices,
-        default=Station.RADIO_ZIMBABWE,
-        db_index=True,
+    station = StationForeignKey(
+        "accounts.BroadcastStation", on_delete=models.PROTECT, db_column="station",
+        related_name="+", default=Station.RADIO_ZIMBABWE,
     )
     chart_show = models.ForeignKey(
         ChartShow, on_delete=models.PROTECT, null=True, blank=True,
@@ -411,6 +410,7 @@ class RawVote(models.Model):
             ("approved", "AI/reviewer approved"),
             ("review", "Needs human review"),
             ("duplicate", "Repeat vote excluded"),
+            ("rejected", "Reviewer rejected"),
         ],
     )
     created_at = models.DateTimeField(auto_now_add=True)
@@ -610,11 +610,9 @@ class CleanedSong(models.Model):
     )
 
     # Station scope
-    station = models.CharField(
-        max_length=32,
-        choices=Station.choices,
-        default=Station.RADIO_ZIMBABWE,
-        db_index=True,
+    station = StationForeignKey(
+        "accounts.BroadcastStation", on_delete=models.PROTECT, db_column="station",
+        related_name="+", default=Station.RADIO_ZIMBABWE,
     )
 
     catalogue_year = models.PositiveSmallIntegerField(

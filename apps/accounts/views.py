@@ -83,7 +83,7 @@ def login_view(request):
                     if grant.role != Role.PRESENTER:
                         cache.delete(throttle)
                         login(request, user)
-                        return redirect("accounts:staff_home")
+                        return redirect("dashboard" if grant.role == Role.STATION_ADMIN else "accounts:staff_home")
                     from .permissions import presenter_show
                     show = presenter_show(user)
                     if show and (show.is_archived or not station_exists(show.station, active_only=True)):
@@ -189,6 +189,11 @@ def switch_station(request):
         return JsonResponse({"error": "POST required"}, status=405)
     station = request.POST.get("station")
     next_url = safe_next(request, request.POST.get("next", "/"))
+    if hasattr(request, "admin_station"):
+        from .station_admin import verify_station_access
+        verify_station_access(request.user, station)
+        request.session["admin_station"] = station
+        return redirect(next_url)
     if not station_exists(station, active_only=not request.user.is_superuser):
         return JsonResponse({"error": "Invalid station selected."}, status=400)
     previous = get_active_station(request)

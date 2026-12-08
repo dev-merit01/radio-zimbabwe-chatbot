@@ -58,8 +58,11 @@ def list_shows(request):
     from apps.accounts.permissions import request_presenter_show
     from apps.charts.routing import station_requires_codes
     assigned = request_presenter_show(request)
+    if hasattr(request, "admin_station"):
+        from apps.charts.routing import legacy_show
+        legacy_show(station)
     visible = ChartShow.objects.filter(station=station)
-    if not request.user.is_superuser:
+    if not request.user.is_superuser and not hasattr(request, "admin_station"):
         # Station accounts without a chart-show selection cannot browse programmes.
         # An assignment must be made before any chart show is visible.
         visible = visible.filter(pk=assigned.pk) if assigned else visible.none()
@@ -72,12 +75,12 @@ def list_shows(request):
         **({"vote_multiplier": config.vote_multiplier} if request.user.is_superuser else {}),
         "presenter_show_id": assigned.pk if assigned else None,
         "is_presenter": bool(assigned),
-        "assignment_required": not request.user.is_superuser and assigned is None,
+        "assignment_required": not request.user.is_superuser and not hasattr(request, "admin_station") and assigned is None,
         "shows": [serialize(s) for s in
                   visible.order_by("kind", "name", "id")],
         "unassigned_pending": UnassignedVote.objects.filter(
             station=station, state="pending"
-        ).count() if request.user.is_superuser else 0,
+        ).count() if request.user.is_superuser or hasattr(request, "admin_station") else 0,
     })
 
 
@@ -329,7 +332,7 @@ def set_routing_policy(request):
 
 
 @require_GET
-@api_access("admin")
+@api_access("admin", station_admin_right="review")
 def unassigned_list(request):
     station = get_active_station(request)
     rows = UnassignedVote.objects.filter(
@@ -347,7 +350,7 @@ def unassigned_list(request):
 
 
 @require_POST
-@api_access("admin")
+@api_access("admin", station_admin_right="review")
 def assign_unassigned(request):
     data = json.loads(request.body)
     record_id = data.get("id")
@@ -368,7 +371,7 @@ def assign_unassigned(request):
         ).first()
         show = ChartShow.objects.filter(station=station, pk=show_id).first()
         if not row or not show:
-            return JsonResponse({"error": "Vote or chart show not found."}, status=404)
+            return JsonResponse({"error": "Vote or chart show not found."}, status=403 if hasattr(request, "admin_station") else 404)
         if row.intended_show_id is not None and row.intended_show_id != show.pk:
             raise ValueError("A coded vote cannot be reassigned to a different chart show.")
         # Manual voting mode has no historical opening/closing timestamps:
@@ -403,7 +406,7 @@ def assign_unassigned(request):
 
 
 @require_POST
-@api_access("admin")
+@api_access("admin", station_admin_right="review")
 def dismiss_unassigned(request):
     data = json.loads(request.body)
     record_id = data.get("id")
@@ -416,7 +419,7 @@ def dismiss_unassigned(request):
             station=station, id=record_id, state="pending",
         ).first()
         if record is None:
-            return JsonResponse({"error": "Unassigned vote not found."}, status=404)
+            return JsonResponse({"error": "Unassigned vote not found."}, status=403 if hasattr(request, "admin_station") else 404)
         record.state = "dismissed"
         record.save(update_fields=["state"])
         ReviewAudit.objects.create(
@@ -464,7 +467,7 @@ def set_station_multiplier(request):
 
 
 @require_GET
-@api_access("admin")
+@api_access("admin", station_admin_right="review")
 def suspicious_votes(request):
     """Central administrator sees only the selected station's held messages."""
     station = get_active_station(request)
@@ -488,7 +491,7 @@ def suspicious_votes(request):
 
 
 @require_POST
-@api_access("admin")
+@api_access("admin", station_admin_right="review")
 def review_suspicious_vote(request):
     """Approve only a previously held authentic message, not an arbitrary vote.
 
@@ -508,7 +511,7 @@ def review_suspicious_vote(request):
     try:
         state, event_id = resolve_flagged_vote(get_active_station(request), record_id, action, request.user)
     except SuspectedSpamVote.DoesNotExist:
-        return JsonResponse({"error": "Flagged vote not found."}, status=404)
+        return JsonResponse({"error": "Flagged vote not found."}, status=403 if hasattr(request, "admin_station") else 404)
     return JsonResponse({"ok": True, "state": state, "event_id": event_id})
 
 
@@ -566,3 +569,10 @@ def resolve_flagged_vote(station, record_id, action, actor):
             },
         )
     return record.state, event_id
+
+
+@require_GET
+@api_access("admin")
+def get_station_multiplier(request):
+    from apps.charts.multiplier import station_multiplier
+    return JsonResponse({"vote_multiplier": station_multiplier(get_active_station(request))})

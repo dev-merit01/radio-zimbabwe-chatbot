@@ -40,6 +40,9 @@ def get_active_station(request) -> str:
         if not user or not getattr(user, "is_authenticated", False):
             return Station.RADIO_ZIMBABWE
 
+        if hasattr(request, "admin_station"):
+            return request.admin_station
+
         from .permissions import request_presenter_show
         assigned = request_presenter_show(request)
         if assigned:
@@ -108,15 +111,23 @@ def station_branding(request):
             and assigned is None
         )
 
+        station_admin = hasattr(request, "admin_station")
+        if station_admin:
+            choices = request.admin_station_choices
+            can_switch_station = len(choices) > 1
+        else:
+            choices = station_choices() if can_switch_station else []
         return {
-            "branding_station_name": station_name,
+            "station_admin": station_admin,
+            "admin_layout": bool(getattr(user, "is_superuser", False) or station_admin),
+            "branding_station_name": station_name or "Station workspace",
             "branding_station_logo": station_logo,
             "branding_station_logo_url": display_url,
             "branding_station_logo_fallback_url": fallback_url,
             "active_station": station,
             "can_switch_station": can_switch_station,
             "presenter_chart_show_name": assigned.name if assigned else None,
-            "station_choices": station_choices() if can_switch_station else [],
+            "station_choices": choices,
         }
     except Exception:
         # Absolute fallback: keep templates rendering even if Station/model/session/user is misbehaving

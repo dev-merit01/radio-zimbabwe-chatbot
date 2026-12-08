@@ -3,7 +3,7 @@
 <h1>Create accounts</h1>
 <h2>Account type</h2>
 <nav class="role-grid" aria-label="Account type">{% for key,label in roles %}
-<a href="{% querystring role=key edit=None %}" {% if show_form and key == role %}aria-current="page"{% endif %}><strong>{{ label }}</strong><span>{% if key == "presenter" %}One chart show{% elif key == "manager" %}One radio station{% elif key == "director" %}All active stations{% else %}Assigned stations or the network{% endif %}</span></a>
+<a href="{% querystring role=key edit=None %}" {% if show_form and key == role %}aria-current="page"{% endif %}><strong>{{ label }}</strong><span>{% if key == "presenter" %}One chart show{% elif key == "manager" %}One radio station{% elif key == "station_admin" %}Assigned stations{% elif key == "director" %}All active stations{% else %}Assigned stations or the network{% endif %}</span></a>
 {% endfor %}</nav>
 {% if show_form %}
 <form method="post" class="account-editor" id="account-editor" data-role="{{ role }}">{% csrf_token %}
@@ -17,7 +17,10 @@
 <button hidden type="button" id="toggle-account-password" class="button secondary" aria-controls="{{ form.password.id_for_label }}" aria-label="Show password" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="m3 3 18 18"/></svg></button></div>
 <small id="{{ form.password.auto_id }}_helptext">{{ form.password.help_text }}</small>{{ form.password.errors }}
 </div>
-<label class="wide">Role description {{ form.role_description }}{{ form.role_description.errors }}</label></div></fieldset>
+{% if form.role_description %}<label class="wide">Role description {{ form.role_description }}{{ form.role_description.errors }}</label>{% endif %}</div></fieldset>
+{% if station_admin %}
+{% if not target and role == "presenter" %}<fieldset><legend>Programme at {{ branding_station_name }}</legend>{{ form.programme }}{{ form.programme.errors }}</fieldset>{% endif %}
+{% else %}
 <fieldset><legend>Stations and chart shows</legend>
 {% if form.network_access %}<label>{{ form.network_access }} {{ form.network_access.label }}</label>{% endif %}
 {% if role == "director" %}<p>All active stations, including stations added later.</p>{% endif %}
@@ -25,23 +28,23 @@
 {% if role == "presenter" %}
 <label>Radio station <select id="presenter-station"><option value="">Choose station</option>{% for station in scope_stations %}<option value="{{ station.pk }}">{{ station.name }}</option>{% endfor %}</select></label>
 <label>Chart show {{ form.programme }}{{ form.programme.errors }}</label>
-{% else %}
+{% elif role != "station_admin" %}
 <strong>Chart show access</strong>
 <label><input type="radio" name="selected_shows_only" value="false" {% if not form.selected_shows_only.value %}checked{% endif %} {% if form.requires_specific_shows %}disabled{% endif %}>All shows at the selected stations, including future shows</label>
 <label><input id="specific-shows" type="radio" name="selected_shows_only" value="true" {% if form.selected_shows_only.value %}checked{% endif %}>Choose individual chart shows</label>{{ form.selected_shows_only.errors }}
 
 <div data-show-picker>{{ form.shows.errors }}<p id="show-picker-help" hidden></p>{{ form.shows }}</div>
 {% endif %}</fieldset>
-<fieldset><legend>Privileges</legend><p>Select the sections this person can open. To allow changes, also select the corresponding actions.</p>
+{% if role != "station_admin" %}<fieldset><legend>Privileges</legend><p>Select the sections this person can open. To allow changes, also select the corresponding actions.</p>
 {% if role == "manager" %}<p>Every station manager can verify, edit, reject and merge song matches across their assigned station. Show selections apply to their other tools.</p>{% endif %}
 <button type="button" class="button secondary" id="read-only-account">{% if role == "manager" %}Set other privileges to read-only{% else %}Set read-only access{% endif %}</button><span class="preset-status" aria-live="polite" id="preset-status"></span><h3>View sections</h3><div class="privilege-list">{% for box in form.privileges %}{% if box.data.value not in form.included_privileges and box.data.value in view_privileges %}<label>{{ box.tag }} {{ box.choice_label }}</label>{% endif %}{% endfor %}</div>
-<h3>Actions and administration</h3><div class="privilege-list">{% for box in form.privileges %}{% if box.data.value not in form.included_privileges and box.data.value not in view_privileges %}<label>{{ box.tag }} {{ box.choice_label }}</label>{% endif %}{% endfor %}</div>{{ form.privileges.errors }}</fieldset>
-<div class="account-actions"><label>{{ form.active }} Account enabled</label><button class="button primary">{% if target %}Save changes{% else %}Create account{% endif %}</button></div>
+<h3>Actions and administration</h3><div class="privilege-list">{% for box in form.privileges %}{% if box.data.value not in form.included_privileges and box.data.value not in view_privileges %}<label>{{ box.tag }} {{ box.choice_label }}</label>{% endif %}{% endfor %}</div>{{ form.privileges.errors }}</fieldset>{% endif %}{% endif %}
+<div class="account-actions">{% if not station_admin or target %}<label>{{ form.active }} Account enabled</label>{% endif %}<button class="button primary">{% if target %}Save changes{% else %}Create account{% endif %}</button></div>
 </form>
 {{ show_options|json_script:"account-show-options" }}
 {% endif %}
 <section class="account-directory"><h2>Manage accounts</h2>{% for row in accounts %}
-<a href="{% querystring edit=row.pk role=None %}"><strong>{{ row.user.username }}</strong><span>{{ row.get_role_display }}{% if not row.user.is_active %} · Disabled{% endif %}</span></a>
+{% if station_admin and row.managed_by_super_admin %}<div><strong>{{ row.user.username }}</strong> <span aria-label="Locked">🔒 Managed by Super Admin</span></div>{% else %}<a href="{% if station_admin %}{% querystring edit=row.user_id role=None %}{% else %}{% querystring edit=row.pk role=None %}{% endif %}"><strong>{{ row.user.username }}</strong><span>{{ row.get_role_display }}{% if not row.user.is_active %} · Disabled{% endif %}</span></a>{% endif %}
 {% empty %}<p>Accounts created here will appear in this list.</p>{% endfor %}
 {% if request.user.is_superuser %}<a href="/?section=presenters">Existing presenter assignments</a>{% endif %}</section>
 {% endblock %}

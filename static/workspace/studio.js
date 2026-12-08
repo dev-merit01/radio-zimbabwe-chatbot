@@ -11,6 +11,8 @@
   for (const logo of document.querySelectorAll("img[data-logo-fallback]")) {
     if (logo.complete && logo.naturalWidth === 0) restoreStationLogo(logo);
   }
+  const stationAdmin = document.body.hasAttribute("data-station-admin");
+  const stationId = document.body.dataset.activeStation;
   const editor = document.getElementById("scoped-eligible-editor");
   const esc = (v) =>
     String(v ?? "").replace(
@@ -41,7 +43,7 @@
     online = false,
     permissions = {},
     timer;
-  const adminSections = ["stations", "intelligence", "activity", "connections"];
+  const adminSections = ["stations", "intelligence", "multiplier", "activity", "connections"];
   const titles = {
     overview: "Voting overview",
     shows: "Chart shows",
@@ -56,9 +58,10 @@
     activity: "Activity log",
     connections: "Connections",
     intelligence: "AI matching intelligence",
+    multiplier: "Vote Multiplier",
   };
   async function api(path, data, signal) {
-    const headers = {};
+    const headers = stationId ? {"X-AirVote-Station": stationId} : {};
     if (editor) headers["X-AirVote-Show"] = editor.dataset.show;
     const response = await fetch("/api/" + path, {
       headers,
@@ -81,6 +84,11 @@
     if (response.status === 401 || response.redirected) {
       location.assign("/accounts/login/");
       throw new Error("Please sign in again.");
+    }
+    if (response.status === 403) {
+      const body = await response.json().catch(() => ({}));
+      if (body.code === "NO_STATIONS") location.replace("/");
+      throw Object.assign(new Error("Permission Denied"), {status: 403});
     }
     let result;
     try {
@@ -214,6 +222,7 @@
     $("offline-banner").classList.toggle("hidden", ok);
   }
   async function render(background = false) {
+    if (stationAdmin && !stationId) return;
     if (document.body.hasAttribute("data-server-workspace") && !editor) return;
     // Focus and caret survive the server-filtered list refreshing.
     const active = document.activeElement;
@@ -256,15 +265,18 @@
           showsCache[0]?.id;
       if (page === "eligibility" && showsCache.find((show) => show.id === selectedShowId)?.kind === "legacy")
         selectedShowId = showsCache.find((show) => show.kind !== "legacy")?.id;
-      if (page === "eligibility" && !selectedShowId)
-        throw new Error("Create a programme first before preparing its candidate list.");
+      if (page === "eligibility" && !selectedShowId) {
+        $("page-content").innerHTML = panel("Eligible songs", "<p>No chart programmes are available at this station.</p>");
+        status(true);
+        return;
+      }
       const selectedShow = showsCache.find((show) => show.id === selectedShowId);
       if (lastChartShowId !== selectedShowId) {
         chartSize = selectedShow?.kind === "legacy" ? 20 : selectedShow?.chart_size || 20;
         chartPeriod = selectedShow?.kind === "year_end" ? "year_end" : "weekly";
         lastChartShowId = selectedShowId;
       }
-      const overview = editor ? {} : await read("workspace/overview?show_id=" + selectedShowId);
+      const overview = editor ? {} : await read("workspace/overview" + (selectedShowId ? "?show_id=" + selectedShowId : ""));
       if (current !== generation) return;
       permissions = overview;
       if ($("nav-pending")) $("nav-pending").textContent = num(overview.pending_songs);
@@ -305,8 +317,8 @@
         );
         let rows = d.items.map((r) =>
           incoming
-            ? `<tr><td>${esc(r.text)}</td><td><strong>${esc(r.source_label || r.source || r.channel)}</strong></td><td>${esc(r.listener)}</td><td>${esc(new Date(r.received_at).toLocaleString())}</td></tr>`
-            : `<tr><td><strong>${esc(r.title)}</strong><br>${esc(r.artist)}<br><small>Song ID: ${r.id} · Catalogue year ${esc(r.catalogue_year)}</small></td>${permissions.is_admin ? `<td>${num(r.votes)}</td>` : ''}<td>${esc(r.status)}</td>${permissions.can_review ? `<td><div class="row-actions">${btn("Edit", "edit", r.id) + (r.status === "verified" ? "" : btn("Verify", "verified", r.id)) + btn("Reject", "rejected", r.id) + btn("Merge", "merge", r.id)}</div></td>` : ''}</tr>`,
+            ? `<tr><td>${esc(r.text)}</td><td><strong>${esc(r.source_label || r.source || r.channel)}</strong></td><td>${esc(r.listener)}</td><td>${esc(new Date(r.received_at).toLocaleString())}</td>${permissions.can_review ? '<td>' + btn("Edit", "vote-edit", r.id) + btn("Verify", "vote-verify", r.id) + btn("Reject", "vote-reject", r.id) + btn("Merge", "vote-merge", r.id) + '</td>' : ""}</tr>`
+            : `<tr><td><strong>${esc(r.title)}</strong><br>${esc(r.artist)}<br><small>Song ID: ${r.id} · Catalogue year ${esc(r.catalogue_year)}</small></td>${permissions.can_review ? `<td>${num(r.votes)}</td>` : ''}<td>${esc(r.status)}</td>${permissions.can_review ? `<td><div class="row-actions">${btn("Edit", "edit", r.id) + (r.status === "verified" ? "" : btn("Verify", "verified", r.id)) + btn("Reject", "rejected", r.id) + btn("Merge", "merge", r.id)}</div></td>` : ''}</tr>`,
         );
         html = panel(
           incoming
@@ -321,8 +333,8 @@
             (rows.length
               ? table(
                   incoming
-                    ? ["Vote", "Source", "Listener", "Received"]
-                    : ["Song", ...(permissions.is_admin ? ["All-time mapped votes"] : []),
+                    ? ["Vote", "Source", "Listener", "Received", ...(permissions.can_review ? ["Actions"] : [])]
+                    : ["Song", ...(permissions.can_review ? ["All-time mapped votes"] : []),
                        "Status", ...(permissions.can_review ? ["Actions"] : [])],
                   rows,
                   true,
@@ -397,7 +409,7 @@
         const createButton = d.can_create
           ? '<button class="button primary" data-action="eligible-new">+ Create edition</button>'
           : "";
-        const programmeSelect = d.is_admin
+        const programmeSelect = (d.is_admin || stationAdmin)
           ? '<label class="eligible-programme-field">Chart programme' +
             '<select id="eligibility-show-select" aria-label="Select chart programme">' +
             showsCache.filter((item) => item.kind !== "legacy" && !item.is_archived).map((item) =>
@@ -696,7 +708,7 @@
               esc(show.code) + ' Artist - Song</strong></p>') +
             '<div class="show-card-actions">' +
               btn("View results", "show-select", show.id) +
-              (showsData.is_admin && !historical && !archived
+              ((showsData.is_admin || stationAdmin) && !historical && !archived
                 ? btn("Edit settings", "show-edit", show.id) +
                   btn("Duplicate", "show-duplicate", show.id) +
                   btn("Archive", "show-archive", show.id)
@@ -731,11 +743,11 @@
             '<div class="show-directory-head">' +
               '<div><h2 id="show-directory-title">Programmes for this station</h2>' +
                 '<p>Manage each programme independently. Previous station votes remain preserved.</p></div>' +
-              (showsData.is_admin ? btn("+ Create chart show", "show-new") : "") +
+              ((showsData.is_admin || stationAdmin) ? btn("+ Create chart show", "show-new") : "") +
             '</div>' +
             '<div class="show-grid">' + cardMarkup + '</div>' +
           '</section>';
-        if (showsData.is_admin) {
+        if (showsData.is_admin || stationAdmin) {
           const waiting = await read("workspace/unassigned");
           if (current !== generation) return;
           window.studioUnassigned = waiting.items;
@@ -745,7 +757,7 @@
           html += '<div class="show-settings-grid">' +
             '<section class="panel show-settings-panel" aria-labelledby="show-multiplier-title">' +
               '<div class="show-settings-head"><h2 id="show-multiplier-title">Station vote multiplier</h2>' +
-                '<span class="show-multiplier-current">×' + activeVoteMultiplier + '</span></div>' +
+                (stationAdmin ? '</div>' : '<span class="show-multiplier-current">×' + activeVoteMultiplier + '</span></div>') +
               '<p>Applies to the selected station and all its chart shows. Listener votes remain unchanged; charts display weighted points separately. Published editions keep their saved multiplier.</p>' +
               btn("Change multiplier", "station-multiplier") +
             '</section>' +
@@ -837,6 +849,7 @@
         const selected = d.stations.find(s => s.id === overview.station);
         const controls = [
           ["stations", "Manage stations", "Station details, companies and WhatsApp routing"],
+          ["multiplier", "Vote Multiplier", "Weighted scoring for this station"],
           ["intelligence", "AI matching intelligence", "Song matching and station voting rules"],
           ["connections", "Connections & queues", "Provider status and background jobs"],
           ["activity", "Activity history", "Recorded changes and publications"],
@@ -844,19 +857,23 @@
         html = `<nav class="admin-tools" aria-label="Administration tools">${controls.map(([key, label, description]) =>
           `<button type="button" data-page="${key}"><strong>${label}</strong><small>${description}</small><span aria-hidden="true">→</span></button>`
         ).join("")}</nav><div class="admin-metrics">${[
-          ["Listener votes", num(d.summary.votes), "All stations · all time"],
-          ["Awaiting review", num(d.summary.pending_songs), "Songs across the network"],
+          ["Listener votes", num(d.summary.votes), stationAdmin ? "Selected station · all time" : "All stations · all time"],
+          ["Awaiting review", num(d.summary.pending_songs), stationAdmin ? "Songs at this station" : "Songs across the network"],
           ["Access requests", num(d.summary.pending_accounts), "Accounts awaiting activation"],
           ["Active accounts", num(d.summary.active_accounts), "Approved station team members"],
         ].map(([label,value,note]) => `<div class="admin-metric"><span>${label}</span><strong>${value}</strong><small>${note}</small></div>`).join("")}</div>
         <div class="admin-grid"><div class="admin-main">
         ${panel("Station directory", `<div class="station-directory">${d.stations.map(station => `<article class="station-tile ${station.id === overview.station ? "selected" : ""}"><div class="station-tile-heading"><img class="station-art" src="${esc(station.logo)}" data-logo-fallback="${esc(station.logo_fallback)}" alt=""><div><h3>${esc(station.name)}</h3><small>${station.id === overview.station ? "Current workspace" : "Independent station workspace"}</small></div></div><div class="station-tile-stats"><span><strong>${num(station.votes)}</strong> received votes</span><span><strong>${num(station.pending)}</strong> to review</span><span><strong>${num(station.spam)}</strong> spam flags</span></div>${station.id === overview.station ? '<span class="access-badge">Selected</span>' : btn("Open station", "admin-station", station.id)}</article>`).join("")}</div>`)}
-        ${panel("Accounts & access", `<div class="admin-section-intro"><p>Approve access for the station shown. Account management includes station assignments, password resets and deactivation.</p></div>` + table(["Team member", "Assigned station", "Access", "Action"], d.accounts.map(u => `<tr><td><strong>${esc(u.name || u.username)}</strong><br><small>@${esc(u.username)}</small></td><td>${esc(u.station)}</td><td><span class="access-badge ${u.active ? "" : "pending"}">${u.active ? "Active" : "Awaiting activation"}</span></td><td>${u.active ? '<a class="account-link" href="/admin/auth/user/' + u.id + '/change/">Manage account →</a>' : btn("Approve access", "approve-account", u.id)}</td></tr>`)), '<a class="button secondary" href="/admin/auth/user/">Manage accounts</a>')}
+        ${panel("Accounts & access", `<div class="admin-section-intro"><p>Approve access for the station shown. Account management includes station assignments, password resets and deactivation.</p></div>` + table(["Team member", "Assigned station", "Access", "Action"], d.accounts.map(u => `<tr><td><strong>${esc(u.name || u.username)}</strong><br><small>@${esc(u.username)}</small></td><td>${esc(u.station)}</td><td><span class="access-badge ${u.active ? "" : "pending"}">${u.active ? "Active" : "Awaiting activation"}</span></td><td>${stationAdmin ? (u.managed_by_super_admin ? '🔒 Managed by Super Admin' : '<a class="account-link" href="/accounts/staff/accounts/?station=' + encodeURIComponent(stationId) + '&amp;edit=' + u.staff_id + '">Manage account →</a>') : u.active ? '<a class="account-link" href="/admin/auth/user/' + u.id + '/change/">Manage account →</a>' : btn("Approve access", "approve-account", u.id)}</td></tr>`)), stationAdmin ? '<a class="button secondary" href="/accounts/staff/accounts/">Manage accounts</a>' : '<a class="button secondary" href="/admin/auth/user/">Manage accounts</a>' )}
         </div><aside class="admin-aside">
         <section class="admin-station-focus"><span class="studio-kicker">CURRENT WORKSPACE</span><h2>${esc(selected?.name)}</h2><p>These controls apply to this station.</p></section>
         ${panel("Station controls", `<div class="admin-action-list"><button data-page="review"><strong>Review music <span>→</span></strong><small>Edit, verify, reject or merge songs.</small></button><button data-action="publish"><strong>Publish selected chart <span>→</span></strong><small>Save the final positions for the selected edition.</small></button><button data-page="shows"><strong>Manage chart shows <span>→</span></strong><small>Choose the year-end chart show before publishing.</small></button><button data-page="shows"><strong>Review suspected spam <span>→</span></strong><small>Flagged votes across the selected station: ${num(selected?.spam || 0)}.</small></button><button data-action="station-multiplier"><strong>Station vote multiplier <span>→</span></strong><small>Configure weighted points for the selected station (×1–×10).</small></button><button data-page="archives"><strong>Chart archives <span>→</span></strong><small>Revisit and export saved editions.</small></button><button data-action="station-password"><strong>Station password <span>→</span></strong><small>Manage access when switching stations.</small></button></div>`)}
 
         </aside></div>`;
+      } else if (page === "multiplier") {
+        const data = await read("workspace/multiplier");
+        html = panel("Vote Multiplier", "<p>Current multiplier ×" + num(data.vote_multiplier) + "</p>" +
+          btn("Change multiplier", "station-multiplier"));
       } else if (page === "intelligence") {
         const d = await read("workspace/intelligence");
         const cfg = d.config;
@@ -952,7 +969,7 @@
         );
       }
       if (current !== generation) return;
-      if (permissions.is_admin && adminSections.includes(page)) {
+      if ((permissions.is_admin || stationAdmin) && adminSections.includes(page)) {
         html = '<div class="workspace-tools"><button class="button secondary" data-page="administration">← Admin control</button></div>' + html;
       }
       if (["overview", "incoming", "archives"].includes(page) && !showsData.is_presenter) {
@@ -983,6 +1000,15 @@
     } catch (error) {
       if (current !== generation) return;
       if (error.name === "AbortError") return;
+      if (error.status === 403) {
+        status(true);
+        const back = adminSections.includes(page)
+          ? '<div class="workspace-tools"><button class="button secondary" data-page="administration">← Admin control</button></div>'
+          : "";
+        $("page-content").innerHTML = back + panel("Permission Denied",
+          '<p role="alert">Your account cannot access this content for the selected station.</p>');
+        return;
+      }
       status(false);
       $("offline-banner").textContent =
         error.message + " Previous results, if shown, have not been updated.";
@@ -1090,7 +1116,10 @@
       activity: "A record of catalogue changes and chart publications.",
       intelligence: "Manage song matching and voting rules for the selected station.",
       connections: "Provider setup, background workers and processing queues.",
+      multiplier: "Weighted scoring for the selected station.",
     }[page];
+    if (stationAdmin && page === "catalogue") $("page-description").textContent = "Review songs for the selected station.";
+    if (stationAdmin && page === "administration") $("page-description").textContent = "Manage accounts and oversee voting at this station.";
     document
       .querySelectorAll("[data-page]")
       .forEach((b) => {
@@ -1523,6 +1552,7 @@
         () => api("workspace/shows/archive", {id: Number(id)}));
       return;
     }
+    if (action === "station-multiplier" && stationAdmin) { navigate("multiplier"); return; }
     if (action === "station-multiplier") {
       const options = Array.from({length: 10}, (_, i) =>
         '<option value="' + (i + 1) + '"' +
@@ -1603,7 +1633,7 @@
           `<p class="hint">Voting period: ${esc(d.chart.week_start)} to ${esc(d.chart.week_end)}. Saved ${esc(new Date(d.chart.finalized_at).toLocaleString())}.</p>` +
             chartMovementSummary(d.entries, d.chart.comparison) +
             chart(d.entries, d.chart.comparison) +
-            permissions.can_export !== false ? `<a class="button secondary" href="/api/workspace/export?archive=${id}">Save Excel sheet</a>` : "",
+            (permissions.can_export !== false ? `<a class="button secondary" href="/api/workspace/export?archive=${id}">Save Excel sheet</a>` : ""),
           null,
         );
       } catch (err) {
@@ -1734,15 +1764,21 @@
       );
       return;
     }
-    if (action === "merge") {
+    if (action === "vote-reject") {
+      modal("Reject vote", "<p>Exclude this ballot from the live count?</p>",
+        () => api(`votes/${id}/review`, {action: "reject"}));
+      return;
+    }
+    const ballotAction = ["vote-edit", "vote-merge", "vote-verify"].includes(action);
+    if (action === "merge" || ballotAction) {
       modal(
-        "Merge into a verified song",
+        ballotAction ? "Select the verified song for this vote" : "Merge into a verified song",
         '<p class="hint">Search for the correct song. Its votes will be combined with this entry.</p><label class="field">Search artist or title<input id="merge-search" autocomplete="off" placeholder="Start typing an artist or song"></label><label class="field">Verified song<select required name="target_id" id="merge-target"><option value="">Search to choose a song</option></select></label>',
         (f) =>
-          api(`workspace/songs/${id}/review`, {
-            action,
-            target_id: Number(f.get("target_id")),
-          }),
+          ballotAction
+            ? api(`votes/${id}/${action === "vote-merge" ? "merge" : "review"}`,
+                {action: action.slice(5), target_song_id: Number(f.get("target_id"))})
+            : api(`workspace/songs/${id}/review`, {action, target_id: Number(f.get("target_id"))}),
       );
       let sequence = 0,
         debounce;
@@ -1763,7 +1799,7 @@
             );
             if (seq !== sequence || !$("modal").open || !$("merge-search") ||
                 $("merge-search").value.trim() !== typed) return;
-            const options = d.items.filter((r) => r.id !== Number(id));
+            const options = d.items.filter((r) => ballotAction || r.id !== Number(id));
             $("merge-target").innerHTML =
               '<option value="">' +
               (options.length ? "Choose a song" : "No verified matches") +

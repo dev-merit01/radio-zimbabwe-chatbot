@@ -34,14 +34,15 @@ from apps.voting.artist_credits import combine_artist_credits, split_artist_cred
 from apps.voting.channels import source_label, vote_source
 
 
-def api_access(permission=None, *, allow_unassigned=False):
+def api_access(permission=None, *, allow_unassigned=False, station_admin_right=None):
     def wrap(fn):
         @wraps(fn)
         def call(request, *args, **kwargs):
             if not request.user.is_authenticated:
                 return JsonResponse({"error": "Sign in to continue."}, status=401)
             # Station account approval is not chart-show access.
-            if (not request.user.is_superuser and not allow_unassigned
+            station_admin = hasattr(request, "admin_station")
+            if (not request.user.is_superuser and not station_admin and not allow_unassigned
                     and not request_presenter_show(request)):
                 return JsonResponse(
                     {"error": "No chart show selected for this login. "
@@ -49,7 +50,8 @@ def api_access(permission=None, *, allow_unassigned=False):
                     status=403,
                 )
             admin_only = permission in {"admin", "voting.change_cleanedsong", "voting.add_cleanedsong", "voting.add_weeklychart"}
-            if permission and not (request.user.is_superuser if admin_only else request.user.has_perm(permission)):
+            delegated = station_admin and station_admin_right and permitted(request.user, station_admin_right)
+            if permission and not delegated and not (request.user.is_superuser if admin_only else request.user.has_perm(permission)):
                 return JsonResponse(
                     {"error": "Your account cannot perform this action."}, status=403
                 )
@@ -119,7 +121,7 @@ def overview(request):
             "chart_show_id": show.pk, "chart_show": show.name,
             "today": str(today),
             "can_record_vote": request.user.has_perm("voting.add_rawvote"),
-            "can_review": request.user.is_superuser,
+            "can_review": request.user.is_superuser or hasattr(request, "admin_station"),
             "can_add": request.user.is_superuser,
             "can_publish": request.user.is_superuser,
             "can_export": not access_for(request.user) or permitted(request.user, "export"),
@@ -131,7 +133,7 @@ def overview(request):
             "listeners": votes.values("user_id").distinct().count(),
             "pending_songs": (
                 CleanedSong.objects.filter(station=station, status="pending").count()
-                if request.user.is_superuser else 0
+                if request.user.is_superuser or hasattr(request, "admin_station") else 0
             ),
             "timeline": [
                 {"date": str(today - timedelta(days=6-i)),
@@ -160,7 +162,7 @@ def overview(request):
             "station": station,
             "today": str(today),
             "can_record_vote": request.user.has_perm("voting.add_rawvote"),
-            "can_review": request.user.is_superuser,
+            "can_review": request.user.is_superuser or hasattr(request, "admin_station"),
             "can_add": request.user.is_superuser,
             "can_publish": request.user.is_superuser,
             "can_export": not access_for(request.user) or permitted(request.user, "export"),
@@ -175,7 +177,7 @@ def overview(request):
             "listeners": votes.values("user_id").distinct().count(),
             "pending_songs": (
                 CleanedSong.objects.filter(station=station, status="pending").count()
-                if request.user.is_superuser else 0
+                if request.user.is_superuser or hasattr(request, "admin_station") else 0
             ),
             "timeline": [
                 {
@@ -200,7 +202,9 @@ def songs(request):
     qs = CleanedSong.objects.filter(Q(pk__in=shared.values("pk")) | Q(station=station) & ~Q(status="verified")).exclude(
         pk__in=StationRecordingRedirect.objects.filter(station=station).values("source_id"),
     )
-    if not request.user.is_superuser:
+    if hasattr(request, "admin_station"):
+        qs = qs.filter(station=station)
+    elif not request.user.is_superuser:
         # Presenters may choose from a shared verified catalogue, not review
         # other programmes' unverified songs.
         if status in {"pending", "rejected"}:
@@ -237,7 +241,7 @@ def songs(request):
                     "title": music_name(s.title),
                     "status": s.status,
                     # Station-wide match-key totals include other programmes.
-                    "votes": (s.votes or 0) if request.user.is_superuser else None,
+                    "votes": (s.votes or 0) if request.user.is_superuser or hasattr(request, "admin_station") else None,
                     "spotify": bool(s.spotify_track_id),
                     "image_url": s.image_url,
                 }
@@ -248,12 +252,17 @@ def songs(request):
 
 
 @require_POST
-@api_access("voting.change_cleanedsong")
+@api_access("voting.change_cleanedsong", station_admin_right="verify_songs")
 def review(request, song_id):
     data = json.loads(request.body)
     artist = data.get("artist")
     if data["action"] == "edit" and "featured_artists" in data:
         artist = combine_artist_credits(artist, data["featured_artists"])
+    if hasattr(request, "admin_station"):
+        from apps.accounts.station_admin import require_local_song
+        require_local_song(request.admin_station, song_id)
+        if data["action"] == "merge":
+            require_local_song(request.admin_station, data.get("target_id"))
     resolved = review_song(
         get_active_station(request),
         request.user,
@@ -262,6 +271,7 @@ def review(request, song_id):
         target_id=data.get("target_id"),
         artist=artist,
         title=data.get("title"),
+        station_only=hasattr(request, "admin_station"),
     )
     return JsonResponse({"ok": True, "votes_approved": resolved} if data["action"] in {"verified", "merge"} else {"ok": True})
 
@@ -623,25 +633,43 @@ def submit_vote(request):
                         status=202 if created else 200)
 
 
-@api_access("admin")
+@api_access("admin", station_admin_right="staff")
 def administration(request):
     from django.contrib.auth import get_user_model
     from apps.accounts.context_processors import local_station_logo
     from apps.accounts.models import BroadcastStation, station_label
-    votes = dict(RawVote.objects.values("station").annotate(n=Count("id")).values_list("station", "n"))
-    pending = dict(CleanedSong.objects.filter(status="pending").values("station").annotate(n=Count("id")).values_list("station", "n"))
-    flagged = dict(SuspectedSpamVote.objects.filter(state="pending").values("station").annotate(n=Count("id")).values_list("station", "n"))
+    stations = BroadcastStation.objects.all()
+    votes_qs = RawVote.objects.all()
+    songs = CleanedSong.objects.filter(status="pending")
+    spam = SuspectedSpamVote.objects.filter(state="pending")
     users = get_user_model().objects.filter(is_superuser=False, profile__isnull=False)
+    staff = {}
+    if hasattr(request, "admin_station"):
+        from apps.accounts.station_staff import directory
+        station = request.admin_station
+        stations = stations.filter(pk=station)
+        votes_qs = votes_qs.filter(station=station)
+        songs = songs.filter(station=station)
+        spam = spam.filter(station=station)
+        staff = {row.user_id: row for row in directory(station)}
+        users = users.filter(pk__in=staff)
+
+    def counts(rows):
+        return dict(rows.order_by().values("station").annotate(n=Count("id")).values_list("station", "n"))
+
+    votes, pending, flagged = counts(votes_qs), counts(songs), counts(spam)
     return JsonResponse({
         "summary": {"votes": sum(votes.values()), "pending_songs": sum(pending.values()), "flagged_votes": sum(flagged.values()), "active_accounts": users.filter(is_active=True).count(), "pending_accounts": users.filter(is_active=False).count()},
         "stations": [{
             "id": slug, "name": name, "logo": logo or local_station_logo(slug),
             "logo_fallback": local_station_logo(slug), "votes": votes.get(slug, 0),
             "pending": pending.get(slug, 0), "spam": flagged.get(slug, 0),
-        } for slug, name, logo in BroadcastStation.objects.order_by("name", "slug").values_list("slug", "name", "logo_url")],
+        } for slug, name, logo in stations.order_by("name", "slug").values_list("slug", "name", "logo_url")],
         "accounts": [{"id": u.pk, "username": u.username, "name": u.get_full_name(),
-                      "station": station_label(u.profile.station), "active": u.is_active}
-                     for u in get_user_model().objects.filter(is_superuser=False, profile__isnull=False).select_related("profile").order_by("is_active", "username")[:200]],
+                      "station": station_label(request.admin_station if staff else u.profile.station), "active": u.is_active,
+                      **({"managed_by_super_admin": staff[u.pk].managed_by_super_admin,
+                          "staff_id": u.pk} if staff else {})}
+                     for u in users.select_related("profile").order_by("is_active", "username")[:200]],
     })
 
 

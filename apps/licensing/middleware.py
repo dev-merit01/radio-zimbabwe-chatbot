@@ -23,6 +23,8 @@ class StationLicenceMiddleware:
                     or getattr(settings, "AIRVOTE_LICENSING_ENFORCED", False))
         if enforced and guarded and request.user.is_authenticated:
             station = get_active_station(request)
+            if hasattr(request, "admin_station") and not station and path == "/":
+                return self.get_response(request)
             state = licence_status(station)
             if not state["permitted"]:
                 if path.startswith("/api/"):

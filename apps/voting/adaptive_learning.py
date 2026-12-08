@@ -154,10 +154,10 @@ def trusted_target(vote, stations):
     return song
 
 
-def allowed_in_edition(vote, target):
+def vote_is_archived(vote):
     show = vote.chart_show
     if show and (show.station != vote.station or show.is_archived):
-        return False
+        return True
     archives = WeeklyChart.objects.filter(
         station=vote.station, is_finalized=True,
         week_start__lte=vote.vote_date, week_end__gte=vote.vote_date,
@@ -165,8 +165,13 @@ def allowed_in_edition(vote, target):
     scope = Q(chart_show=show)
     if not show or show.kind == "legacy":
         scope |= Q(chart_show__isnull=True) | Q(chart_show__kind="legacy")
-    if archives.filter(scope).exists():
+    return archives.filter(scope).exists()
+
+
+def allowed_in_edition(vote, target):
+    if vote_is_archived(vote):
         return False
+    show = vote.chart_show
     if not show or not show.eligibility_enforced:
         return True
     editions = list(EligibleEdition.objects.filter(
