@@ -137,7 +137,7 @@ def parsed_optional_broadcast_time(data, key):
 
 
 @require_POST
-@api_access("admin")
+@api_access("admin", station_admin_right="shows")
 def save_show(request):
     data = json.loads(request.body)
     if not isinstance(data, dict):
@@ -304,7 +304,7 @@ def archive_show(request):
 
 
 @require_POST
-@api_access("admin")
+@api_access("admin", station_admin_right="shows")
 def set_routing_policy(request):
     data = json.loads(request.body)
     enable = parsed_bool(data, "require_codes")

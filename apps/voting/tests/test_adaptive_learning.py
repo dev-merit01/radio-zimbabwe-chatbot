@@ -375,6 +375,12 @@ class AdaptiveLearningTests(ReviewFixtures, TestCase):
 @skipUnless(connection.vendor == "postgresql", "Requires real row locks")
 @override_settings(AI_ALL_VOTES=True, ADAPTIVE_VOTE_LEARNING=True, ALLOW_REPEAT_SONG=False)
 class ConcurrentAdaptiveLearningTests(ReviewFixtures, TransactionTestCase):
+    def setUp(self):
+        from apps.accounts.models import BroadcastStation
+        for slug in ("radio_zimbabwe", "national_fm"):
+            BroadcastStation.objects.get_or_create(slug=slug, defaults={"name": slug, "is_active": True})
+        super().setUp()
+
     def test_two_matching_workers_approve_one_vote_once(self):
         self.teach()
         # Use the same station. TransactionTestCase can flush seeded station associations.

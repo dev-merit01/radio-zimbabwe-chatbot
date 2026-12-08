@@ -27,8 +27,9 @@ def key(value):
     return " ".join(value.split()).casefold()
 
 
-def station_songs(station):
-    return available_songs(station).order_by().values_list(
+def station_songs(station, *, station_only):
+    songs = CleanedSong.objects.filter(station=station) if station_only else available_songs(station)
+    return songs.order_by().values_list(
         "artist", "title", "canonical_name"
     ).iterator()
 
@@ -78,10 +79,10 @@ def excel_rows(upload):
         book.close()
 
 
-def preview(station, rows):
+def preview(station, rows, *, station_only=False):
     known = defaultdict(dict)
     canonical = set()
-    for artist, title, name in station_songs(station):
+    for artist, title, name in station_songs(station, station_only=station_only):
         known[key(artist)][key(title)] = title
         canonical.add(key(name))
     counts = Counter()
@@ -110,12 +111,12 @@ def preview(station, rows):
 
 
 @transaction.atomic
-def add_verified(station, actor, songs, *, source):
+def add_verified(station, actor, songs, *, source, station_only=False):
     lock_catalogue(station)
     lock_station(station)
     names = set()
     pairs = set()
-    for artist, title, canonical in station_songs(station):
+    for artist, title, canonical in station_songs(station, station_only=station_only):
         names.add(key(canonical))
         pairs.add((key(artist), key(title)))
     new = []

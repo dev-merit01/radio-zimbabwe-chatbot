@@ -29,6 +29,66 @@ const assert = require('node:assert/strict');
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
   await page.locator('#chart-options').waitFor();
   assert.ok((await page.locator('.chart-period-meta').innerText()).includes('1 vote = 1 point'));
+  // Provision and use a manager through the same controls as a deployed studio.
+  const managerName = "manager-" + Date.now();
+  const managerPassword = "Local-browser-test-8942";
+  await page.goto(base + "/accounts/staff/accounts/?role=manager");
+  await page.locator('input[name="username"]').fill(managerName);
+  await page.locator('#account-editor input[name="password"]').fill(managerPassword);
+  await page.locator('input[name="stations"][value="central_radio"]').check();
+  await page.getByRole("button", {name:"Create account", exact:true}).click();
+  await page.getByText("Staff account saved.", {exact:true}).waitFor();
+  const manager = await browser.newPage();
+  await manager.goto(base + "/accounts/login/");
+  await manager.getByLabel("Username", {exact:true}).fill(managerName);
+  await manager.getByLabel("Password", {exact:true}).fill(managerPassword);
+  await manager.getByRole("button", {name:"Sign in", exact:true}).click();
+  await manager.getByRole("heading", {name:"Overview", exact:true}).waitFor();
+  assert.equal(await manager.locator("nav [data-workspace-page]").count(), 7);
+  assert.equal(await manager.getByText("ADMINISTRATION", {exact:true}).count(), 0);
+  await manager.locator('nav [data-workspace-page="shows"]').click();
+  await manager.getByRole("link", {name:"Manage chart shows and voting codes"}).click();
+  await manager.getByRole("button", {name:"+ Create chart show",exact:true}).waitFor();
+  assert.equal(await manager.locator('nav [data-page="administration"]').count(), 0);
+  assert.equal(await manager.getByText("Station vote multiplier", {exact:true}).count(), 0);
+  await manager.getByRole("button", {name:"Incoming votes",exact:true}).click();
+  await manager.locator("#chart-show-select").waitFor();
+  await manager.close();
+  const adminName = "station-admin-" + Date.now();
+  await page.goto(base + "/accounts/staff/accounts/?role=station_admin");
+  await page.locator('#account-editor input[name="username"]').fill(adminName);
+  await page.locator('#account-editor input[name="password"]').fill(managerPassword);
+  for (const slug of ["radio_zimbabwe", "national_fm"]) {
+    await page.locator('input[name="stations"][value="' + slug + '"]').check();
+  }
+  await page.getByRole("button", {name:"Create account", exact:true}).click();
+  await page.getByText("Staff account saved.", {exact:true}).waitFor();
+  const scoped = await browser.newPage();
+  await scoped.goto(base + "/accounts/login/");
+  await scoped.getByLabel("Username", {exact:true}).fill(adminName);
+  await scoped.getByLabel("Password", {exact:true}).fill(managerPassword);
+  await scoped.getByRole("button", {name:"Sign in", exact:true}).click();
+  await scoped.locator("#chart-show-select").waitFor();
+  const switcher = scoped.getByLabel("Switch station");
+  for (const slug of ["radio_zimbabwe", "national_fm", "radio_zimbabwe"]) {
+    await switcher.selectOption(slug);
+    await scoped.locator('body[data-active-station="' + slug + '"] #chart-show-select').waitFor();
+  }
+  await scoped.getByRole("button", {name:"Incoming votes",exact:true}).click();
+  const actions = scoped.locator(".vote-actions").first();
+  await actions.waitFor();
+  assert.deepEqual(await actions.locator("button").allTextContents(), ["Edit","Verify","Reject","Merge"]);
+  assert.ok(await actions.evaluate(el => parseFloat(getComputedStyle(el).columnGap) > 0));
+  await scoped.getByRole("button", {name:"Admin control",exact:true}).click();
+  await scoped.getByText("Station controls", {exact:true}).waitFor();
+  assert.equal(await scoped.getByText(/vote multiplier|AI matching intelligence/i).count(), 0);
+  await scoped.getByRole("button", {name:"Song catalogue",exact:true}).click();
+  await scoped.getByRole("button", {name:"Add song",exact:true}).waitFor();
+  await scoped.getByRole("link", {name:"Import Excel",exact:true}).click();
+  await scoped.getByRole("button", {name:"Preview songs",exact:true}).waitFor();
+  await scoped.close();
+  await page.goto(base + "/");
+  await page.locator("#chart-options").waitFor();
   // Isolated browser rendering test: API fixture affects this page only,
   // never database votes, published charts or the running backend.
   const movementRoute = '**/api/chart/today?*';

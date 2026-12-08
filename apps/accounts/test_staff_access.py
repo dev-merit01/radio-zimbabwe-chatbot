@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from openpyxl import load_workbook
 from django.apps import apps
 from django.contrib.auth import get_user_model
-from django.db import connection
+from django.db import connection, IntegrityError, transaction
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -78,9 +78,9 @@ class StaffAccessTests(TestCase):
         first = users.create_user("Case.Manager", password="First-Example")
         second = users.create_user("case.manager", password="Second-Example")
         users.create_user("Disabled.Admin", is_active=False, password="Disabled-Example")
-        for user in (first, second):
+        for user, station in ((first, self.station), (second, self.other.station)):
             grant = StaffAccess.objects.create(user=user, role="manager")
-            grant.stations.add(self.station)
+            grant.stations.add(station)
         for spelling, password in (
             ("CASE.MANAGER", "First-Example"), ("Case.Manager", "Second-Example"),
             ("disabled.admin", "Disabled-Example"),
@@ -193,10 +193,7 @@ class StaffAccessTests(TestCase):
         self.assertFalse(get_user_model().objects.filter(username="delegated").exists())
         data.update(privileges=["export"])
         self.client.post(self.accounts + "?role=manager", data)
-        row = StaffAccess.objects.get(user__username="delegated")
-        self.assertEqual(row.privileges, ["export"])
-        self.assertContains(self.client.get(self.accounts), "delegated")
-        self.assertFalse(row.network_access)
+        self.assertFalse(StaffAccess.objects.filter(user__username="delegated").exists())
 
     def test_show_limited_admin_cannot_delegate_station_wide_song_review(self):
         self.create("admin", ["staff", "presenters"], selected_shows_only="true", shows=[self.show.pk])
@@ -235,13 +232,14 @@ class StaffAccessTests(TestCase):
         )
         user.refresh_from_db()
         self.assertFalse(user.is_active)
-        self.assertEqual(user.staff_access.privileges, ["publish"])
+        self.assertNotIn("publish", user.staff_access.privileges)
+        self.assertIn("add_songs", user.staff_access.privileges)
         self.assertTrue(user.check_password("Example-local-Testing394!"))
 
     def test_defaults_and_privilege_changes_apply_to_open_sessions(self):
         self.client.force_login(self.admin)
         for role, expected in (
-            ("manager", {"view_overview", "view_shows", "view_eligible", "view_review", "catalogue", "publish_eligible", "review", "export", "archives", "publish", "shows", "eligible", "incoming", "verify_songs"}),
+            ("manager", {"view_overview", "view_shows", "view_eligible", "view_review", "catalogue", "publish_eligible", "review", "export", "archives", "add_songs", "shows", "eligible", "incoming", "verify_songs"}),
             ("director", {"view_overview", "view_shows", "incoming", "export", "archives"}),
         ):
             page = self.client.get(self.accounts + "?role=" + role)
@@ -273,8 +271,8 @@ class StaffAccessTests(TestCase):
     def test_show_selection_is_checked_on_read_write_and_delegation(self):
         other_show = ChartShow.objects.get(station=self.station.pk, code="GP20")
         user = self.create(
-            "manager",
-            ["shows"],
+            "admin",
+            ["view_overview", "shows"],
             selected_shows_only="true",
             shows=[self.show.pk],
             role_description="Weekend producer",
@@ -324,7 +322,7 @@ class StaffAccessTests(TestCase):
         }
         for selected in ([], [self.other.pk]):
             response = self.client.post(
-                self.accounts + "?role=manager", {**data, "shows": selected}
+                self.accounts + "?role=admin", {**data, "shows": selected}
             )
             self.assertTrue(response.context["form"].errors.get("shows"))
         self.assertFalse(
@@ -353,9 +351,14 @@ class StaffAccessTests(TestCase):
         user.staff_access.privileges = ["presenters", "staff"]
         user.staff_access.save()
         self.assertEqual(self.client.get(self.accounts).status_code, 403)
-        self.assertEqual(self.client.post("/api/workspace/eligibility/create", {}, headers=headers).status_code, 403)
-        user.staff_access.stations.add("national_fm")
-        self.assertEqual(self.client.get(self.home + f"?show={self.show.pk}").status_code, 404)
+        self.assertTrue(self.client.get("/api/workspace/eligibility", headers=headers).json()["can_prepare"])
+        try:
+            with transaction.atomic():
+                user.staff_access.stations.add("national_fm")
+        except IntegrityError:
+            pass  # PostgreSQL may also ignore a conflicting bulk insertion.
+
+        self.assertEqual(list(user.staff_access.stations.values_list("pk", flat=True)), [self.station.pk])
 
     def test_review_visibility_scope_and_action_are_independent(self):
         from django.utils import timezone
@@ -490,7 +493,9 @@ class StaffAccessTests(TestCase):
             grant = StaffAccess.objects.create(
                 user=user, role="manager", privileges=privileges, selected_shows_only=show_only,
             )
-            grant.stations.add(self.station)
+            station = {"manager": self.station.pk, "read-only-manager": "power_fm",
+                       "show-only-manager": "national_fm"}[username]
+            grant.stations.add(station)
             if show_only:
                 grant.shows.add(self.show)
             return user

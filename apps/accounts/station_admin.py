@@ -32,7 +32,7 @@ def verify_station_access(user, station_id):
         raise PermissionDenied
     if user.is_superuser:
         scope = BroadcastStation.objects.all()
-    elif getattr(getattr(user, "staff_access", None), "role", None) == Role.STATION_ADMIN:
+    elif getattr(getattr(user, "staff_access", None), "role", None) in (Role.STATION_ADMIN, Role.MANAGER):
         scope = stations_for(user)
     else:
         raise PermissionDenied
@@ -64,7 +64,16 @@ def station_admin_response(request, get_response):
     except Resolver404:
         route = None
     # New APIs are inaccessible until their station scoping has been reviewed.
-    if api:
+    role = request.user.staff_access.role
+    if role == Role.MANAGER and api:
+        manager_reads = READ_PATHS - {"/api/workspace/administration"}
+        manager_writes = {"vote_review", "vote_merge", "assign_unassigned", "dismiss_unassigned",
+                          "review_suspicious_vote", "manager_save_show", "manager_routing"}
+        allowed = ((request.method == "GET" and path in manager_reads)
+                   or (request.method == "POST" and route in manager_writes))
+        if not allowed:
+            return denied()
+    elif api:
         if not ((request.method == "GET" and (path in READ_PATHS or route == "chart_detail"))
                 or WRITE_ROUTES.get(route) == request.method):
             return denied()
@@ -75,7 +84,7 @@ def station_admin_response(request, get_response):
             if write:
                 # Super Admin edits to grants take the same row lock.
                 grant = StaffAccess.objects.select_for_update().filter(
-                    user=request.user, role=Role.STATION_ADMIN, user__is_active=True,
+                    user=request.user, role=role, user__is_active=True,
                 ).first()
                 if grant is None:
                     raise PermissionDenied

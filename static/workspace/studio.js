@@ -11,6 +11,7 @@
   for (const logo of document.querySelectorAll("img[data-logo-fallback]")) {
     if (logo.complete && logo.naturalWidth === 0) restoreStationLogo(logo);
   }
+  const managerStudio = document.body.hasAttribute("data-manager-studio");
   const stationAdmin = document.body.hasAttribute("data-station-admin");
   const stationId = document.body.dataset.activeStation;
   const editor = document.getElementById("scoped-eligible-editor");
@@ -223,7 +224,7 @@
     $("offline-banner").classList.toggle("hidden", ok);
   }
   async function render(background = false) {
-    if (stationAdmin && !stationId) return;
+    if ((stationAdmin || managerStudio) && !stationId) return;
     if (document.body.hasAttribute("data-server-workspace") && !editor) return;
     // Focus and caret survive the server-filtered list refreshing.
     const active = document.activeElement;
@@ -709,10 +710,10 @@
               esc(show.code) + ' Artist - Song</strong></p>') +
             '<div class="show-card-actions">' +
               btn("View results", "show-select", show.id) +
-              ((showsData.is_admin || stationAdmin) && !historical && !archived
+              ((showsData.is_admin || stationAdmin || managerStudio) && !historical && !archived
                 ? btn("Edit settings", "show-edit", show.id) +
                   btn("Duplicate", "show-duplicate", show.id) +
-                  btn("Archive", "show-archive", show.id)
+                  (managerStudio ? "" : btn("Archive", "show-archive", show.id))
                 : "") +
             '</div>' +
           '</article>';
@@ -744,11 +745,11 @@
             '<div class="show-directory-head">' +
               '<div><h2 id="show-directory-title">Programmes for this station</h2>' +
                 '<p>Manage each programme independently. Previous station votes remain preserved.</p></div>' +
-              ((showsData.is_admin || stationAdmin) ? btn("+ Create chart show", "show-new") : "") +
+              ((showsData.is_admin || stationAdmin || managerStudio) ? btn("+ Create chart show", "show-new") : "") +
             '</div>' +
             '<div class="show-grid">' + cardMarkup + '</div>' +
           '</section>';
-        if (showsData.is_admin || stationAdmin) {
+        if (showsData.is_admin || stationAdmin || managerStudio) {
           const waiting = await read("workspace/unassigned");
           if (current !== generation) return;
           window.studioUnassigned = waiting.items;
@@ -1087,6 +1088,14 @@
     }
   }
   function navigate(next) {
+    if (managerStudio && !["shows", "incoming"].includes(next)) {
+      const params = new URLSearchParams({tab: next});
+      if (next === "overview" && selectedShowId && showsCache.some(show => show.id === selectedShowId && show.kind !== "legacy")) {
+        params.set("show", selectedShowId);
+      }
+      location.assign("/accounts/staff/?" + params);
+      return;
+    }
     if (!canOpenSection(next)) next = "overview";
     if (document.body.hasAttribute("data-server-workspace")) {
       location.assign("/?section=" + encodeURIComponent(next));
