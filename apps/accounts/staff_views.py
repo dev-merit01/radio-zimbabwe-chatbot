@@ -391,7 +391,7 @@ def section_records(request, scope, tab):
                 songs = songs.filter(canonical_name__icontains=search)
             result["pending_songs"] = Paginator(songs, 30).get_page(request.GET.get("song_page"))
     if tab in {"review", "catalogue"} and request.GET.get("merge_song"):
-        if scope["pending_songs_query"] is None:
+        if not scope["station_manager"]:
             raise PermissionDenied
         station = scope["selected_station"].pk
         sources = scope["pending_songs_query"] if tab == "review" else CleanedSong.objects.filter(
@@ -421,7 +421,7 @@ def staff_song_review(request, *, pending_only):
     user = request.user
     user.staff_access = get_object_or_404(StaffAccess.objects.select_for_update(), user=user)
     scope = workspace_scope(request)
-    if scope["pending_songs_query"] is None:
+    if not scope["station_manager"]:
         raise PermissionDenied
     decision = request.POST.get("decision")
     success = {"edit": "Song updated.", "verified": "Song verified.", "rejected": "Song rejected.", "merge": "Songs merged."}

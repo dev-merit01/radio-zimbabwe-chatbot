@@ -1,5 +1,5 @@
 {% extends "dashboard/workspace.html" %}{% load static %}
-{% block extra_head %}<link rel="stylesheet" href="{% static 'workspace/accounts.css' %}?v=aligned-credentials-1"><script defer src="{% static 'workspace/accounts.js' %}?v=manager-seat-1"></script><script defer src="{% static 'workspace/director.js' %}?v=workspace-refresh-3"></script>{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'workspace/accounts.css' %}?v=aligned-credentials-1"><script defer src="{% static 'workspace/accounts.js' %}?v=manager-seat-1"></script><script defer src="{% static 'workspace/director.js' %}?v=queue-sync-1"></script>{% endblock %}
 {% block main_content %}<div class="accounts-workspace">
 {% for message in messages %}<p class="notice{% if message.level == DEFAULT_MESSAGE_LEVELS.ERROR %} notice-error{% endif %}" role="{% if message.level == DEFAULT_MESSAGE_LEVELS.ERROR %}alert{% else %}status{% endif %}">{{ message }}</p>{% endfor %}
 {% block content %}{% endblock %}</div>{% endblock %}
