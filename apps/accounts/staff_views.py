@@ -346,7 +346,7 @@ def section_records(request, scope, tab):
             .order_by("-week_end", "-pk")
         )
     elif tab == "review":
-        show_flags = scope["station_manager"] or request.GET.get("held") == "1"
+        show_flags = request.GET.get("held") == "1"
         records = scope["flags_query"] if show_flags else scope["flags_query"].none()
         search = request.GET.get("q", "").strip()[:100]
         if search:
@@ -387,7 +387,7 @@ def section_records(request, scope, tab):
         for flag in result["records"]:
             flag.display_text = PHONE.sub("••••", flag.vote_text or flag.text)
         songs = scope["pending_songs_query"]
-        if songs is not None and (scope["station_manager"] or not show_flags):
+        if songs is not None and not show_flags:
             if search:
                 songs = songs.filter(canonical_name__icontains=search)
             result["pending_songs"] = Paginator(songs, 30).get_page(request.GET.get("song_page"))

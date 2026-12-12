@@ -32,6 +32,7 @@
   let liveSearchTimer, eligibleSearchTimer, proposalSearchTimer;
   let eligibleSearchSequence = 0, proposalSearchSequence = 0;
   let catalogueYear = "";
+  let reportPeriod = "today";
   let chartSize = 20, chartPeriod = "weekly";
   const requestedShow = managerStudio ? Number(new URLSearchParams(location.search).get("show")) : null;
   let selectedShowId = requestedShow, showsCache = [], showPolicyEnabled = false, activeVoteMultiplier = 1;
@@ -279,22 +280,27 @@
         chartPeriod = selectedShow?.kind === "year_end" ? "year_end" : "weekly";
         lastChartShowId = selectedShowId;
       }
-      const overview = editor ? {} : await read("workspace/overview" + (selectedShowId ? "?show_id=" + selectedShowId : ""));
+      const overview = editor ? {} : await read("workspace/overview" + (selectedShowId ? "?show_id=" + selectedShowId + (page === "overview" ? "&report_period=" + reportPeriod : "") : ""));
       if (current !== generation) return;
       permissions = overview;
       if ($("nav-pending")) $("nav-pending").textContent = num(overview.pending_songs);
       if (page === "overview") {
         const data = await read(`chart/today?limit=${chartSize}&period=${selectedShow?.kind === "year_end" ? "year_end" : chartPeriod}&show_id=${selectedShowId}`);
-        html = `<div class="metrics">${[
-          ["Received this week", overview.received],
-          ["Verified votes", overview.verified_votes],
+        const periodLabel = overview.report_period === "today" ? "Today" : overview.report_period === "week" ? "Last 7 days" : "Current voting period";
+        const scopeLabel = selectedShow?.kind === "legacy" ? "Current station" : selectedShow?.name || "Current show";
+        const selector = overview.report_period ? '<label class="toolbar">Reporting period <select id="overview-period">' +
+          '<option value="today"' + (reportPeriod === "today" ? ' selected' : '') + '>Today</option>' +
+          '<option value="week"' + (reportPeriod === "week" ? ' selected' : '') + '>Last 7 days</option></select></label>' : "";
+        html = selector + `<div class="metrics">${[
+          ["Submissions received", overview.received],
+          ["Votes counted", overview.verified_votes],
           ...(overview.vote_multiplier > 1 ? [["Weighted chart points", overview.verified_score]] : []),
           ["Unique listeners", overview.listeners],
           ...(permissions.can_review ? [["Songs awaiting review", overview.pending_songs]] : []),
         ]
           .map(
             ([label, value]) =>
-              `<div class="metric"><span class="metric-label">${label}</span><strong class="metric-value">${num(value)}</strong><span class="metric-note">${label === "Songs awaiting review" ? "Current station · all dates" : "Current station · this week"}</span></div>`,
+              `<div class="metric"><span class="metric-label">${label}</span><strong class="metric-value">${num(value)}</strong><span class="metric-note">${label === "Songs awaiting review" ? "Current station · all dates" : esc(scopeLabel) + " · " + periodLabel}</span></div>`,
           )
           .join("")}</div>`;
         html +=
@@ -306,7 +312,7 @@
               chart(data.top100, data.comparison),
             permissions.can_export !== false ? `<a class="button secondary" href="/api/workspace/export?limit=${chartSize}&period=${chartPeriod}&show_id=${selectedShowId}">Save Excel sheet</a>` : "",
           ) +
-          '</div><aside class="side-stack"><section class="panel activity-card"><h2>Votes this week</h2><p>Received votes by day for this chart show.</p><canvas id="timeline" width="520" height="250" aria-label="Daily vote counts" role="img"></canvas><p id="timeline-summary" class="sr-only"></p></section>' +
+          '</div><aside class="side-stack"><section class="panel activity-card"><h2>Submission activity</h2><p>Submissions received by day.</p><canvas id="timeline" width="520" height="250" aria-label="Daily vote counts" role="img"></canvas><p id="timeline-summary" class="sr-only"></p></section>' +
           (permissions.can_review
             ? '<section class="review-callout"><h3>' +
               num(overview.pending_songs) +
@@ -1858,6 +1864,11 @@
     if (e.target.closest("#modal-content .show-form") &&
         ["kind", "schedule_mode"].includes(e.target.name)) {
       syncShowFormVisibility();
+    }
+    if (e.target.id === "overview-period") {
+      reportPeriod = e.target.value;
+      render();
+      return;
     }
     if (e.target.id === "catalogue-year") {
       catalogueYear = e.target.value;

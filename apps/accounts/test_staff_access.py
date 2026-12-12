@@ -517,7 +517,7 @@ class StaffAccessTests(TestCase):
             {"edit", "rejected", "merge"},
         )
 
-    def test_manager_queue_recovers_legacy_songs_and_unassigned_flags_in_scope(self):
+    def test_manager_queue_excludes_legacy_songs_and_separates_unassigned_flags(self):
         from django.utils import timezone
         from apps.voting.models import SuspectedSpamVote
 
@@ -533,16 +533,14 @@ class StaffAccessTests(TestCase):
         ) for station in (self.station.pk, self.other.station)]
         review = self.home + "?tab=review"
         queue = self.client.get(review)
-        self.assertEqual(queue.context["queue_count"], 2)
-        self.assertContains(queue, songs[0].title)
-        self.assertContains(queue, f"Unassigned message {self.station.pk} ••••")
-        self.assertNotContains(queue, "+263 700 000 000")
-        self.assertNotContains(queue, songs[1].title)
-        self.assertNotContains(queue, f"Unassigned message {self.other.station}")
-        self.assertNotContains(self.client.get(f"{review}&show={self.show.pk}"), f"Unassigned message {self.station.pk}")
-        search = self.client.get(review + "&q=legacy+recording")
-        self.assertContains(search, songs[0].title)
-        self.assertNotContains(search, f"Unassigned message {self.station.pk}")
+        self.assertEqual(queue.context["queue_count"], 0)
+        self.assertNotContains(queue, songs[0].title)
+        self.assertNotContains(queue, "Unassigned message")
+        held = self.client.get(review + "&held=1")
+        self.assertContains(held, f"Unassigned message {self.station.pk} ••••")
+        self.assertNotContains(held, "+263 700 000 000")
+        self.assertNotContains(held, f"Unassigned message {self.other.station}")
+        self.assertNotContains(self.client.get(f"{review}&held=1&show={self.show.pk}"), f"Unassigned message {self.station.pk}")
         action = {"action": "review", "flag": flags[1].pk, "decision": "dismiss"}
         self.assertEqual(self.client.post(review, action).status_code, 404)
         self.assertRedirects(self.client.post(review, {**action, "flag": flags[0].pk}), review)

@@ -60,17 +60,16 @@ def workspace_scope(request):
     flags = flag_scope.filter(state="pending").select_related("chart_show").order_by("received_at", "pk")
     pending_songs = None
     if permitted(user, "view_review"):
-        pending_songs = review_songs(station_scope, include_legacy=station_manager)
+        pending_songs = review_songs(station_scope)
         if not station_wide:
             votes = RawVote.objects.filter(chart_show__in=selected, station=OuterRef("station"),
                                            match_key=OuterRef("match_key"))
             mappings = MatchKeyMapping.objects.filter(station=OuterRef("station"),
                                                        cleaned_song_id=OuterRef("pk")).filter(Exists(votes))
             pending_songs = pending_songs.filter(Exists(mappings))
-        if not station_manager:
-            pending_songs = pending_songs.annotate(
-                votes=Sum("match_keys__vote_count", filter=Q(match_keys__station=F("station")))
-            ).order_by("-votes", "canonical_name", "pk")
+        pending_songs = pending_songs.annotate(
+            votes=Sum("match_keys__vote_count", filter=Q(match_keys__station=F("station")))
+        ).order_by("-votes", "canonical_name", "pk")
     nav = [
         (key, title, icon)
         for key, title, icon, right in SECTIONS
@@ -96,10 +95,7 @@ def workspace_scope(request):
         "flag_scope": flag_scope,
         "flags_query": flags,
         "pending_songs_query": pending_songs,
-        "queue_count": (
-            (flags.count() if station_manager else 0) + (pending_songs.count() if pending_songs is not None else 0)
-            if permitted(user, "view_review") else None
-        ),
+        "queue_count": pending_songs.count() if pending_songs is not None else None,
     }
 
 

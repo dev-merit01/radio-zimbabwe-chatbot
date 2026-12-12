@@ -3,10 +3,10 @@ from django.db.models import F, Q
 from .models import CleanedSong, StationRecordingRedirect, SuspectedSpamVote
 
 
-def review_songs(stations, *, include_legacy=False):
+def review_songs(stations):
     redirected = StationRecordingRedirect.objects.filter(station=F("source__station")).values("source_id")
     return CleanedSong.objects.filter(
-        station__in=stations, status__in=CleanedSong.REVIEW_STATUSES if include_legacy else ("pending",),
+        station__in=stations, status="pending",
     ).exclude(pk__in=redirected).order_by("created_at", "pk")
 
 
