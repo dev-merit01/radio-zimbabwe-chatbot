@@ -114,6 +114,9 @@
     }
     return result;
   }
+  const senderButton = (item, queue) => item.sender_action
+    ? btn(item.sender_action === "block" ? "Block sender" : "Unblock sender", "sender-" + queue, item.id)
+    : "";
   const btn = (label, action, id = "") =>
     `<button class="button secondary" data-action="${action}" data-id="${esc(id)}">${esc(label)}</button>`;
   const table = (headers, rows, mobileCards = false) =>
@@ -810,7 +813,7 @@
                         (item.reason === "show_closed"
                           ? '<span class="show-queue-count">Voting closed</span>'
                           : btn("Assign", "show-assign", item.id)) +
-                        btn("Dismiss", "show-dismiss", item.id) + '</div></td></tr>';
+                        btn("Dismiss", "show-dismiss", item.id) + senderButton(item, "unassigned") + '</div></td></tr>';
                     }), true
                   ) + '</div>' + (waiting.pages > 1 ? '<div class="table-footer"><span>Page ' +
                     num(waiting.page) + ' of ' + num(waiting.pages) + '</span><div class="pagination">' +
@@ -835,7 +838,7 @@
                       '</td><td>' + esc(item.reason.replaceAll("_", " ")) +
                       '</td><td><div class="show-queue-actions">' +
                       btn("Release", "spam-release", item.id) +
-                      btn("Dismiss", "spam-dismiss", item.id) +
+                      btn("Dismiss", "spam-dismiss", item.id) + senderButton(item, "spam") +
                       '</div></td></tr>'
                     )
                   ) + '</div>'
@@ -1628,6 +1631,19 @@
       modal("Dismiss unassigned vote",
         "<p>This message will not count in any chart. The action will be recorded in the audit log.</p>",
         () => api("workspace/unassigned/dismiss", {id: Number(id)}));
+      return;
+    }
+    if (action === "sender-spam" || action === "sender-unassigned") {
+      const queue = action === "sender-spam" ? "spam" : "unassigned";
+      const rows = queue === "spam" ? window.studioSpam : window.studioUnassigned;
+      const item = rows?.find(row => row.id === Number(id));
+      if (!item?.sender_action) return;
+      const block = item.sender_action === "block";
+      modal((block ? "Block " : "Unblock ") + item.listener + " across all ZBC stations?",
+        "<p>" + (block ? "Stop future votes from this phone number for every station and chart show."
+          : "Allow future votes from this phone number under the usual voting rules.") +
+        "</p><p>" + esc(item.text) + "</p>",
+        () => api("workspace/sender-block", {queue, id: item.id, action: item.sender_action}));
       return;
     }
     if (action === "spam-release" || action === "spam-dismiss") {

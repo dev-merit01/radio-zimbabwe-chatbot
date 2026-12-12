@@ -104,6 +104,25 @@ class SuspectedSpamVoteTests(TestCase):
         ).json(), {"ok": True, "duplicate": True, "flagged": True})
         self.assertEqual(SuspectedSpamVote.objects.count(), 1)
 
+    def test_block_flagged_phone_across_stations_until_unblocked(self):
+        for i in range(3):
+            self.send_vote("SAT River Artist - Morning Song", f"flag-{i}")
+        row = self.client.get("/api/workspace/spam").json()["items"][0]
+        self.assertEqual(row["sender_action"], "block")
+        endpoint = "/api/workspace/sender-block"
+        data = {"queue": "spam", "id": row["id"], "action": "block"}
+        self.assertEqual(self.client.post(endpoint, data, content_type="application/json").status_code, 200)
+        for number in ["+263790573340", "+263790563340"]:
+            result = self.send_vote("no programme code", "after-block-" + number,
+                                    sender="0771112222", number=number)
+            self.assertTrue(result.json()["ignored"])
+        self.assertEqual(InboundEvent.objects.count(), 2)
+        self.assertFalse(self.send_vote("SAT Different song", "other", sender="+263771992222").json().get("ignored"))
+        self.assertEqual(self.client.get("/api/workspace/spam").json()["items"][0]["sender_action"], "unblock")
+        data["action"] = "unblock"
+        self.assertEqual(self.client.post(endpoint, data, content_type="application/json").status_code, 200)
+        self.assertFalse(self.send_vote("SAT Different song", "after-unblock").json().get("ignored"))
+
     def test_rapid_burst_is_flagged_even_when_song_titles_differ(self):
         for i in range(5):
             self.assertEqual(self.send_vote(

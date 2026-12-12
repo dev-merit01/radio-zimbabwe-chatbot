@@ -3036,6 +3036,6 @@ html[data-theme="dark"] .airvote-workspace .intelligence-stat:first-child {
 }
 @media (min-width: 761px) {
   .unassigned-panel th:first-child { width: 38%; }
-  .unassigned-panel .show-queue-actions { flex-wrap: nowrap; }
+  .unassigned-panel .show-queue-actions { flex-wrap: wrap; }
   .unassigned-panel td { vertical-align: top; }
 }

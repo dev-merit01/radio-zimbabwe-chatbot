@@ -186,6 +186,11 @@ def receive(request, provider):
         from apps.voting.pipeline import lock_station
         if media:
             return JsonResponse({"ok": True, "ignored": True, "reason": "Text votes only."})
+        from apps.voting.channels import sender_block_key
+        from apps.voting.models import BlockedVotingPhone
+        key = sender_block_key(provider, sender)
+        if key and BlockedVotingPhone.objects.filter(pk=key).exists():
+            return JsonResponse({"ok": True, "ignored": True})
         # Freeze the original routing decision on provider retries, even when
         # an administrator has since changed a code or voting period.
         if InboundEvent.objects.filter(
