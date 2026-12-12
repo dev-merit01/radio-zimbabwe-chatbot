@@ -9,6 +9,7 @@
 {% if tab == "home" %}<p>No workspace sections have been enabled for this account.</p>
 {% elif tab == "catalogue" %}
 {% if station_manager %}<p>Manage verified songs for {{ selected_station.name }}.</p>{% else %}<p>Verified songs are shared across your broadcaster’s stations. Each chart show chooses its own eligible songs.</p>{% endif %}
+{% if selected_station.pk == 'central_radio' %}{% if station_manager or request.user.is_superuser %}<a class="button secondary" href="{% url 'accounts:central_song_blocks' %}?station=central_radio">Block songs for Central Radio</a>{% endif %}{% endif %}
 {% include "accounts/catalogue_tools.html" %}
 <form method="get" class="toolbar report-controls" role="search">
 <input type="hidden" name="tab" value="catalogue">

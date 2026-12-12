@@ -22,7 +22,7 @@ WRITE_ROUTES = {
     "assign_unassigned": "POST", "dismiss_unassigned": "POST", "review_suspicious_vote": "POST",
     "staff_deactivate": "PUT", "staff_update": "PUT",
 }
-SHELL_PATHS = {"/", "/accounts/staff/catalogue/", "/accounts/staff/accounts/", "/accounts/profile/"}
+SHELL_PATHS = {"/accounts/staff/catalogue/blocks/", "/", "/accounts/staff/catalogue/", "/accounts/staff/accounts/", "/accounts/profile/"}
 UNSCOPED_PATHS = {"/accounts/logout/", "/accounts/login/", "/api/desktop/status",
                   "/api/desktop/release", "/healthz/"}
 

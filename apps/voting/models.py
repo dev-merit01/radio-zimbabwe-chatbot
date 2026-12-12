@@ -1419,3 +1419,17 @@ class BallotDecision(models.Model):
         constraints = [models.UniqueConstraint(fields=["chart_show", "artist", "title"],
                                                name="ballot_decision_expression")]
         indexes = [models.Index(fields=["chart_show", "title"])]
+
+
+class StationSongBlock(models.Model):
+    station = models.CharField(max_length=32, choices=Station.choices)
+    song = models.ForeignKey(CleanedSong, on_delete=models.PROTECT)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("station", "song"), condition=models.Q(ends_at=None),
+                                    name="one_active_station_song_block")
+        ]
+        indexes = [models.Index(fields=("station", "song", "starts_at"))]

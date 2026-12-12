@@ -47,7 +47,7 @@ class WorkspaceSecurityMiddleware:
                         query["tab"] = query.pop("section")[-1]
                     return redirect(reverse("accounts:staff_home", query=query))
                 if request.path_info not in {
-                    "/accounts/staff/", "/accounts/staff/accounts/", "/accounts/logout/",
+                    "/accounts/staff/catalogue/blocks/", "/accounts/staff/", "/accounts/staff/accounts/", "/accounts/logout/",
                     "/accounts/login/", "/api/desktop/status", "/api/desktop/release", "/healthz/",
                 }:
                     return HttpResponseForbidden("This page is restricted.")

@@ -2,6 +2,7 @@
 from django.db.models import Exists, OuterRef, Q
 from django.db.models.functions import Coalesce
 
+from .song_blocks import with_block_status
 from .models import EditionCandidate, EligibleEdition
 
 
@@ -17,7 +18,7 @@ def eligible_votes(votes, song):
         **{"edition__" + key: value for key, value in period.items()}, song_id=song
     ).filter(Q(edition__eligible_from__isnull=True) |
              Q(edition__eligible_from__lte=OuterRef("eligibility_moment")))
-    return votes.filter(
+    return with_block_status(votes, song).filter(station_blocked=False).filter(
         (Q(chart_show__eligibility_enforced=False) & ~Exists(prospective)) | Exists(candidates)
     )
 

@@ -256,7 +256,7 @@ def resolve_vote(vote, expected="review", *, prepared=None, outcomes=None):
         proposal = None
         if target:
             apply_target_locked(current, target, "hybrid", reason)
-            if current.ai_status in ("approved", "duplicate"):
+            if current.ai_status in ("approved", "duplicate", "rejected"):
                 PendingNewSong.objects.filter(vote=current).delete()
                 if outcomes is not None and reason == "fuzzy_exact_field":
                     outcomes[f"{current.ai_status}_by_exact_field"] += 1

@@ -14,6 +14,7 @@ from .models import (
     make_display_name,
 )
 from .text_cleaning import clean_vote_text, correct_artist_typo
+from .song_blocks import CENTRAL, blocked_at_intake
 from .channels import vote_source, phone_fingerprint
 
 logger = logging.getLogger(__name__)
@@ -382,6 +383,11 @@ class VotingService:
             from .pipeline import lock_station
 
             lock_station(self.station)
+            if self.station == CENTRAL and blocked_at_intake(
+                self.station, receipt.received_at if receipt else timezone.now(),
+                match_key, artist, title,
+            ):
+                return "This song is blocked for voting on Central Radio. Please choose another song."
             user, _ = User.objects.get_or_create(
                 channel=self.channel, user_ref=self.user_ref, station=self.station
             )
