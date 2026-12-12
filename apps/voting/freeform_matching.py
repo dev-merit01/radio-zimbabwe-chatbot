@@ -4,7 +4,8 @@ import re
 from django.db.models import F, Q
 
 from .catalogue_matching import normalise, strip_vote_prefix, variants
-from .models import CleanedSong, EditionCandidate, EligibleEdition, MatchKeyMapping, SongAlias, StationRecordingRedirect
+from .edition_policy import candidate_ids_for_vote
+from .models import CleanedSong, MatchKeyMapping, SongAlias, StationRecordingRedirect
 from .services import parse_vote_input
 
 
@@ -87,15 +88,10 @@ def freeform_target(vote, stations, *, alias_target=None):
         return None, ""
     songs = CleanedSong.objects.filter(status="verified", station__in=stations)
     songs = songs.exclude(pk__in=StationRecordingRedirect.objects.filter(station=vote.station).values("source_id"))
-    qualified_ids = None
-    if vote.chart_show_id and vote.chart_show.eligibility_enforced:
-        editions = list(EligibleEdition.objects.filter(
-            station=vote.station, chart_show_id=vote.chart_show_id, status="locked",
-            voting_start__lte=vote.vote_date, voting_end__gte=vote.vote_date,
-        ).values_list("pk", flat=True)[:2])
-        if len(editions) != 1:
+    qualified_ids = candidate_ids_for_vote(vote)
+    if qualified_ids is not None:
+        if not qualified_ids.exists():
             return None, "edition_ineligible_or_archived"
-        qualified_ids = EditionCandidate.objects.filter(edition_id=editions[0]).values("song_id")
         songs = songs.filter(pk__in=qualified_ids)
 
     # Every possible exact title contains its longest token. For a single

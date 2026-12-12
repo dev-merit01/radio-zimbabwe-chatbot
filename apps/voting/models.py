@@ -167,6 +167,7 @@ class EligibleEdition(models.Model):
         on_delete=models.SET_NULL, related_name="approved_eligible_editions",
     )
     approved_at = models.DateTimeField(null=True, blank=True)
+    eligible_from = models.DateTimeField(null=True, blank=True)
     note = models.CharField(max_length=500, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

@@ -34,7 +34,7 @@ from apps.voting.artist_credits import combine_artist_credits, split_artist_cred
 from apps.voting.channels import source_label, vote_source
 
 
-def api_access(permission=None, *, allow_unassigned=False, station_admin_right=None):
+def api_access(permission=None, *, allow_unassigned=False, station_admin_right=None, multipart=False):
     def wrap(fn):
         @wraps(fn)
         def call(request, *args, **kwargs):
@@ -56,7 +56,7 @@ def api_access(permission=None, *, allow_unassigned=False, station_admin_right=N
                     {"error": "Your account cannot perform this action."}, status=403
                 )
             try:
-                if request.method == "POST":
+                if request.method == "POST" and not multipart:
                     data = json.loads(request.body)
                     if not isinstance(data, dict):
                         raise ValueError("Expected a JSON object.")

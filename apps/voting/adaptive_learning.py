@@ -8,9 +8,10 @@ from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
 
 from .catalogue_matching import normalise, variants
+from .edition_policy import candidate_ids_for_vote, eligible_votes
 from .freeform_matching import freeform_target
 from .models import (
-    CleanedSong, EditionCandidate, EligibleEdition, MatchKeyMapping, RawSongTally,
+    CleanedSong, MatchKeyMapping, RawSongTally,
     RawVote, ReviewAudit, SongAlias, StationRecordingRedirect, WeeklyChart,
 )
 from .presentation import music_name
@@ -171,16 +172,8 @@ def vote_is_archived(vote):
 def allowed_in_edition(vote, target):
     if vote_is_archived(vote):
         return False
-    show = vote.chart_show
-    if not show or not show.eligibility_enforced:
-        return True
-    editions = list(EligibleEdition.objects.filter(
-        station=vote.station, chart_show=show, status="locked",
-        voting_start__lte=vote.vote_date, voting_end__gte=vote.vote_date,
-    ).values_list("pk", flat=True)[:2])
-    return len(editions) == 1 and EditionCandidate.objects.filter(
-        edition_id=editions[0], song=target,
-    ).exists()
+    candidates = candidate_ids_for_vote(vote)
+    return candidates is None or candidates.filter(song_id=target.pk).exists()
 
 
 def already_counted(vote, target):
@@ -222,8 +215,11 @@ def approve_reviewed_group(votes, station, target):
     for day, show_id in scopes:
         group = votes.filter(vote_date=day, chart_show_id=show_id)
         sample = group.select_related("chart_show").first()
-        if not sample or not allowed_in_edition(sample, target):
+        if not sample or vote_is_archived(sample):
             continue
+        if sample.chart_show_id:
+            eligible_ids = eligible_votes(group, target.pk).order_by().values("pk")
+            group = group.filter(pk__in=eligible_ids)
         if policy["allow_repeat_song"]:
             approved += group.update(ai_status="approved")
             continue

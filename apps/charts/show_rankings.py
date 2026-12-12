@@ -3,9 +3,10 @@ from collections import Counter
 
 from django.db.models import Count, OuterRef, Q, Subquery
 
+from apps.voting.edition_policy import eligible_votes
 from apps.voting.shared_catalogue import catalogue_stations
 from apps.voting.models import (
-    CleanedSong, EditionCandidate, EligibleEdition, MatchKeyMapping, RawVote,
+    CleanedSong, MatchKeyMapping, RawVote,
 )
 
 
@@ -26,20 +27,6 @@ def counts_for_show(show, start, end, *, closed_at=None):
             ).values("cleaned_song_id").annotate(n=Sum("count"))
             .values_list("cleaned_song_id", "n")
         )
-    eligible_song_ids = None
-    if show.eligibility_enforced:
-        # Only a presenter-published shortlist for this exact programme
-        # period can contribute to public rankings. Unlisted requests remain
-        # in raw records as nomination interest, never as chart votes.
-        edition = EligibleEdition.objects.filter(
-            station=show.station, chart_show=show, status="locked",
-            voting_start__lte=start, voting_end__gte=end,
-        ).first()
-        if edition is None:
-            return {}
-        eligible_song_ids = EditionCandidate.objects.filter(
-            edition=edition
-        ).values("song_id")
     mapping = MatchKeyMapping.objects.filter(
         station=show.station, match_key=OuterRef("match_key"),
         cleaned_song__station__in=catalogue_stations(show.station),
@@ -56,8 +43,7 @@ def counts_for_show(show, start, end, *, closed_at=None):
             Q(receipt__isnull=True, created_at__lt=closed_at)
         )
     votes = votes.filter(song_id__isnull=False)
-    if eligible_song_ids is not None:
-        votes = votes.filter(song_id__in=eligible_song_ids)
+    votes = eligible_votes(votes, OuterRef("song_id"))
     from apps.voting.station_vote_policy import voting_rules_for_station
     if voting_rules_for_station(show.station)["allow_repeat_song"]:
         rows = votes.order_by().values("song_id").annotate(n=Count("id"))

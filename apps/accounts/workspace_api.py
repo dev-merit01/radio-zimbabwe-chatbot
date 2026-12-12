@@ -19,6 +19,7 @@ PROGRAMME_ENDPOINTS = {
     "/api/workspace/eligibility": ("GET", "view_eligible"),
     "/api/workspace/eligibility/search": ("GET", "eligible"),
     "/api/workspace/eligibility/create": ("POST", "eligible"),
+    "/api/workspace/eligibility/import": ("POST", "eligible"),
     "/api/workspace/eligibility/candidate": ("POST", "eligible"),
     "/api/workspace/eligibility/suggest": ("POST", "eligible"),
     "/api/workspace/eligibility/submit": ("POST", "publish_eligible"),
