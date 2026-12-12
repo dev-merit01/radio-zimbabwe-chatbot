@@ -40,7 +40,6 @@
   let eligibilityCreateDate = null, eligibilityBroadcastDay = null, eligibilityShowName = "";
   let page = "overview",
     pagination = 1,
-    flaggedPage = 1,
     query = "",
     generation = 0,
     online = false,
@@ -189,8 +188,8 @@
       ),
     );
   }
-  const pager = (d, prefix = "") =>
-    `<div class="table-footer"><span>${num(d.total)} ${d.total === 1 ? "record" : "records"}</span><div class="pagination">${d.page > 1 ? btn("Previous", prefix + "previous") : ""}<span>${d.page} / ${d.pages}</span>${d.page < d.pages ? btn("Next", prefix + "next") : ""}</div></div>`;
+  const pager = (d) =>
+    `<div class="table-footer"><span>${num(d.total)} ${d.total === 1 ? "record" : "records"}</span><div class="pagination">${d.page > 1 ? btn("Previous", "previous") : ""}<span>${d.page} / ${d.pages}</span>${d.page < d.pages ? btn("Next", "next") : ""}</div></div>`;
   const search = () =>
     `<form id="search-form" class="toolbar record-search" role="search"><label class="searchbox"><svg aria-hidden="true"><use href="#i-search"></use></svg><input id="live-record-search" type="search" name="q" aria-label="Search records" placeholder="Search as you type…" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100" value="${esc(query)}"></label></form>`;
   function enhanceTables() {
@@ -283,7 +282,7 @@
       const overview = editor ? {} : await read("workspace/overview" + (selectedShowId ? "?show_id=" + selectedShowId : ""));
       if (current !== generation) return;
       permissions = overview;
-      if ($("nav-pending")) $("nav-pending").textContent = num(overview.queue_count ?? overview.pending_songs);
+      if ($("nav-pending")) $("nav-pending").textContent = num(overview.pending_songs);
       if (page === "overview") {
         const data = await read(`chart/today?limit=${chartSize}&period=${selectedShow?.kind === "year_end" ? "year_end" : chartPeriod}&show_id=${selectedShowId}`);
         html = `<div class="metrics">${[
@@ -328,7 +327,7 @@
           incoming
             ? "Incoming votes"
             : page === "review"
-              ? "Songs to verify"
+              ? "Review queue"
               : "Song catalogue",
           (page === "review" && overview.station === "radio_zimbabwe"
             ? '<p class="hint">AirVote automatically rechecks pending songs every 10 minutes.</p>' : "") +
@@ -351,18 +350,6 @@
             (page === "catalogue" && overview.station === "central_radio" && (permissions.is_admin || stationAdmin || managerStudio)
             ? '<a class="button secondary" href="/accounts/staff/catalogue/blocks/?station=central_radio">Block songs for Central Radio</a>' : "") + '</div>' : "",
         );
-        if (page === "review" && permissions.can_review) {
-          const flags = await read("workspace/spam?queue=1&show_id=" + selectedShowId +
-            "&page=" + flaggedPage + "&q=" + encodeURIComponent(query));
-          if (current !== generation) return;
-          flaggedPage = flags.page;
-          window.studioSpam = flags.items;
-          html += panel("Flagged votes · " + (selectedShow?.kind === "legacy" ? "All active shows" : selectedShow?.name || "Selected show"), (flags.items.length ? table(["Chart show", "Vote", "Actions"],
-            flags.items.map(item => '<tr><td>' + esc(item.show) + '</td><td>' + esc(item.text) +
-              '</td><td><div class="row-actions">' + btn("Release", "spam-release", item.id) +
-              btn("Dismiss", "spam-dismiss", item.id) + '</div></td></tr>'), true) :
-            '<p>No matching flagged votes.</p>') + pager(flags, "flags-"));
-        }
         window.studioSongs = d.items;
         if (incoming) {
           const channels = await read(
@@ -1125,7 +1112,6 @@
     proposalSearchSequence++;
     page = next;
     pagination = 1;
-    flaggedPage = 1;
     query = "";
     generation++;
     $("page-eyebrow").hidden = page !== "overview";
@@ -1134,7 +1120,7 @@
       overview:
         "Received votes, verified results and songs waiting for review.",
       incoming: "Listener submissions in the order they reached your station.",
-      review: "Review pending song entries and flagged listener submissions.",
+      review: "Check artist names and titles before approving chart entries.",
       catalogue: "Manage the music catalogue shared across your broadcaster’s stations.",
       archives: "Editions are saved automatically when voting closes and outstanding vote checks are complete.",
       shows: "Programmes, voting codes, schedules and per-show settings.",
@@ -1664,11 +1650,6 @@
         }));
       return;
     }
-    if (action === "flags-next" || action === "flags-previous") {
-      flaggedPage += action === "flags-next" ? 1 : -1;
-      await render();
-      return;
-    }
     if (action === "next" || action === "previous") {
       pagination += action === "next" ? 1 : -1;
       render();
@@ -1881,7 +1862,6 @@
     if (e.target.id === "catalogue-year") {
       catalogueYear = e.target.value;
       pagination = 1;
-      flaggedPage = 1;
       render();
       return;
     }
@@ -1898,7 +1878,6 @@
       selectedShowId = Number(e.target.value);
       chartPeriod = "weekly";
       pagination = 1;
-      flaggedPage = 1;
       render();
     }
   });
@@ -1969,7 +1948,6 @@
         ["incoming", "catalogue", "review"].includes(page)) {
       query = input.value;
       pagination = 1;
-      flaggedPage = 1;
       generation++;
       reader?.abort();
       clearTimeout(liveSearchTimer);
@@ -2050,7 +2028,6 @@
         return;
       }
       pagination = 1;
-      flaggedPage = 1;
       render();
     }
   });

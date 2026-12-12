@@ -1,8 +1,10 @@
 """Resolve the current station, programme and navigation from the staff grant."""
 
+from django.db.models import Exists, F, OuterRef, Q, Sum
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 
+from apps.voting.models import MatchKeyMapping, RawVote
 from apps.voting.review_queue import review_flags, review_songs
 from .context_processors import local_station_logo
 from .staff_policy import Role, access_for, permitted, shows_for, stations_for
@@ -56,7 +58,19 @@ def workspace_scope(request):
     )
     flag_scope = review_flags(selected, station_scope if station_wide and not show else [])
     flags = flag_scope.filter(state="pending").select_related("chart_show").order_by("received_at", "pk")
-    pending_songs = review_songs(station_scope) if station_wide and permitted(user, "view_review") else None
+    pending_songs = None
+    if permitted(user, "view_review"):
+        pending_songs = review_songs(station_scope, include_legacy=station_manager)
+        if not station_wide:
+            votes = RawVote.objects.filter(chart_show__in=selected, station=OuterRef("station"),
+                                           match_key=OuterRef("match_key"))
+            mappings = MatchKeyMapping.objects.filter(station=OuterRef("station"),
+                                                       cleaned_song_id=OuterRef("pk")).filter(Exists(votes))
+            pending_songs = pending_songs.filter(Exists(mappings))
+        if not station_manager:
+            pending_songs = pending_songs.annotate(
+                votes=Sum("match_keys__vote_count", filter=Q(match_keys__station=F("station")))
+            ).order_by("-votes", "canonical_name", "pk")
     nav = [
         (key, title, icon)
         for key, title, icon, right in SECTIONS
@@ -83,7 +97,7 @@ def workspace_scope(request):
         "flags_query": flags,
         "pending_songs_query": pending_songs,
         "queue_count": (
-            flags.count() + (pending_songs.count() if pending_songs is not None else 0)
+            (flags.count() if station_manager else 0) + (pending_songs.count() if pending_songs is not None else 0)
             if permitted(user, "view_review") else None
         ),
     }
