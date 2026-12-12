@@ -104,6 +104,21 @@ def overview(request):
     show = get_selected_show(request)
     can_review = request.user.is_superuser or hasattr(request, "admin_station")
     pending = review_songs([station]).count() if can_review else 0
+    period = request.GET.get("report_period")
+    if period in ("today", "week") and can_review:
+        from apps.accounts.staff_reporting import studio_vote_summary
+        summary = studio_vote_summary(show, today, period)
+        return JsonResponse({
+            **summary, "today": str(today), "updated_at": timezone.now().isoformat(),
+            "station": station, "chart_show_id": show.pk, "chart_show": show.name,
+            "version": settings.APP_VERSION, "is_admin": request.user.is_superuser,
+            "can_review": can_review, "can_add": can_add, "can_publish": request.user.is_superuser,
+            "can_export": not access_for(request.user) or permitted(request.user, "export"),
+            "can_record_vote": request.user.has_perm("voting.add_rawvote"), "pending_songs": pending,
+            "report_period": period,
+            **({"verified_score": score_for_votes(summary["verified_votes"], multiplier),
+                "vote_multiplier": multiplier} if request.user.is_superuser else {}),
+        })
     if show.kind != "legacy":
         if show.kind == "year_end":
             campaign_start, _ = campaign_local_dates(show)

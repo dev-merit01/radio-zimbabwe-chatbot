@@ -194,3 +194,33 @@ class DirectorReportingTests(TestCase):
         self.assertEqual([row.title for row in songs.context["records"]], ["Music"])
         songs = self.client.get(self.home, {"show": sibling.pk, "tab": "catalogue"})
         self.assertEqual([row.title for row in songs.context["records"]], ["Music"])
+
+    def test_four_roles_share_received_counted_and_pending_totals(self):
+        self.vote()
+        self.vote()
+        self.vote(vote_date=timezone.localdate() - timedelta(days=2))
+        self.vote(station=self.other.station, chart_show=self.other)
+        SuspectedSpamVote.objects.create(station=self.show.station, chart_show=self.show,
+                                         provider="sms", message_id="held", received_at=timezone.now())
+        for status in ("pending", "unidentified"):
+            CleanedSong.objects.create(station=self.show.station, artist="Artist", title=status,
+                                       canonical_name=f"Artist - {status}", status=status)
+        for role in ("director", "manager", "station_admin", "superuser"):
+            with self.subTest(role=role):
+                user = get_user_model().objects.create_user(f"parity-{role}", is_superuser=role == "superuser")
+                if role != "superuser":
+                    grant = StaffAccess.objects.create(user=user, role=role, privileges=["view_overview", "view_review"])
+                    grant.stations.add(self.show.station)
+                self.client.force_login(user)
+                for period, expected in (("today", (3, 1, 1)), ("week", (4, 2, 1))):
+                    if role in ("director", "manager"):
+                        response = self.client.get(self.home, {"station": self.show.station, "show": self.show.pk,
+                                                              "tab": "overview", "period": period})
+                        self.assertEqual(response.status_code, 200)
+                        result = tuple(response.context[k] for k in ("received", "counted", "queue_count"))
+                    else:
+                        response = self.client.get("/api/workspace/overview", {"show_id": self.show.pk,
+                                                   "report_period": period}, headers={"X-AirVote-Station": self.show.station})
+                        self.assertEqual(response.status_code, 200)
+                        result = tuple(response.json()[k] for k in ("received", "verified_votes", "pending_songs"))
+                    self.assertEqual(result, expected)

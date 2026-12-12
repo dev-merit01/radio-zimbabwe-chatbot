@@ -236,10 +236,35 @@ def feed_page(sources, counted, counted_only, number, stations):
     return page
 
 
+def reporting_start(last, period):
+    return last - timedelta(days=6 if period == "week" else 0)
+
+
+def studio_vote_summary(show, last, period):
+    """Use the staff report population for the studio's activity cards."""
+    station_view = show.kind == "legacy"
+    from apps.voting.models import ChartShow
+    show_ids = (ChartShow.objects.filter(station=show.station, is_archived=False)
+                .exclude(kind="legacy").values("pk") if station_view else [show.pk])
+    first = reporting_start(last, period)
+    sources, counted = report_sources(show_ids, first, last, [show.station] if station_view else [])
+    daily = Counter()
+    for rows, _, _ in sources:
+        day = F("vote_date") if rows.model is RawVote else TruncDate("moment", tzinfo=HARARE)
+        for item in rows.values(day=day).annotate(n=Count("pk")):
+            daily[item["day"]] += item["n"]
+    return {
+        "received": sum(daily.values()), "verified_votes": counted.count(),
+        "listeners": sources[0][0].values("user_id").distinct().count(),
+        "timeline": [{"date": str(first + timedelta(days=i)), "count": daily[first + timedelta(days=i)]}
+                     for i in range((last - first).days + 1)],
+    }
+
+
 def dashboard_context(request, scope, tab, can_view_feed):
     now = timezone.localtime(timezone.now(), HARARE)
     period = "week" if request.GET.get("period") == "week" else "today"
-    first = now.date() - timedelta(days=6 if period == "week" else 0)
+    first = reporting_start(now.date(), period)
     grant = access_for(request.user)
     station, show = scope["selected_station"], scope["show"]
     selected = list(scope["selected_shows"])
