@@ -8,6 +8,7 @@ from copy import copy
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
+from django.core.paginator import Paginator
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.http import JsonResponse
@@ -337,8 +338,14 @@ def unassigned_list(request):
     station = get_active_station(request)
     rows = UnassignedVote.objects.filter(
         station=station, state="pending",
-    ).select_related("intended_show").order_by("-received_at", "-id")[:100]
-    return JsonResponse({"items": [
+    ).select_related("intended_show").order_by("-received_at", "-id")
+    meta = {}
+    if "page" in request.GET:
+        rows = Paginator(rows, 10).get_page(request.GET["page"])
+        meta = {"page": rows.number, "pages": rows.paginator.num_pages, "total": rows.paginator.count}
+    else:
+        rows = rows[:100]
+    return JsonResponse({**meta, "items": [
         {"id": x.pk, "text": x.text, "reason": x.reason,
          "listener": "••••" + x.sender[-4:],
          "code": x.submitted_code,

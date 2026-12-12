@@ -32,6 +32,9 @@
   let liveSearchTimer, eligibleSearchTimer, proposalSearchTimer;
   let eligibleSearchSequence = 0, proposalSearchSequence = 0;
   let catalogueYear = "";
+  let unassignedPage = 1;
+  const receiptDate = new Intl.DateTimeFormat("en-GB", {day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Harare"});
+  const receiptTime = new Intl.DateTimeFormat("en-GB", {hour: "2-digit", minute: "2-digit", timeZone: "Africa/Harare"});
   let reportPeriod = "today";
   let chartSize = 20, chartPeriod = "weekly";
   const requestedShow = managerStudio ? Number(new URLSearchParams(location.search).get("show")) : null;
@@ -760,8 +763,9 @@
             '<div class="show-grid">' + cardMarkup + '</div>' +
           '</section>';
         if (showsData.is_admin || stationAdmin || managerStudio) {
-          const waiting = await read("workspace/unassigned");
+          const waiting = await read("workspace/unassigned?page=" + unassignedPage);
           if (current !== generation) return;
+          unassignedPage = waiting.page;
           window.studioUnassigned = waiting.items;
           const flagged = await read("workspace/spam");
           if (current !== generation) return;
@@ -787,27 +791,32 @@
               (showsData.codes_enforced_by_shows ? "" :
                 btn(showsData.require_codes ? "Make codes optional" : "Require programme codes", "show-policy")) +
             '</section>' +
-            '<section class="panel show-settings-panel" aria-labelledby="show-unassigned-title">' +
+            '<section class="panel show-settings-panel unassigned-panel" aria-labelledby="show-unassigned-title">' +
               '<div class="show-settings-head"><h2 id="show-unassigned-title">Unassigned votes</h2>' +
-                '<span class="show-queue-count">' + num(waiting.items.length) + ' awaiting review</span></div>' +
-              '<p>Messages with missing, unknown or closed-show codes are never added to a chart automatically.</p>' +
+                '<span class="show-queue-count">' + num(waiting.total) + ' awaiting review</span></div>' +
+              '<p>Review the message and choose its chart show, or dismiss it.</p>' +
               (waiting.items.length
                 ? '<div class="show-queue-table">' + table(
-                    ["Received", "Vote text", "Intended chart", "Reason", "Actions"],
-                    waiting.items.map((item) =>
-                      '<tr><td>' + esc(new Date(item.received_at).toLocaleString()) +
-                      '</td><td class="show-queue-text">' + esc(item.text) +
-                      '</td><td>' + esc(item.intended_show || "Unspecified") +
-                      (item.code ? " (" + esc(item.code) + ")" : "") +
-                      '</td><td>' + esc(item.reason.replaceAll("_", " ")) +
-                      '</td><td><div class="show-queue-actions">' +
-                      (item.reason === "show_closed"
-                        ? '<span class="show-queue-count">Held · voting was closed</span>'
-                        : btn("Assign", "show-assign", item.id)) +
-                      btn("Dismiss", "show-dismiss", item.id) +
-                      '</div></td></tr>'
-                    )
-                  ) + '</div>'
+                    ["Vote text", "Received (CAT)", "Intended chart", "Reason", "Actions"],
+                    waiting.items.map((item) => {
+                      const received = new Date(item.received_at);
+                      return '<tr><td class="show-queue-text">' + esc(item.text) +
+                        '</td><td><time datetime="' + esc(item.received_at) + '"><span>' +
+                        esc(receiptDate.format(received)) + '</span><span>' + esc(receiptTime.format(received)) +
+                        '</span></time></td><td>' + esc(item.intended_show || "Unspecified") +
+                        (item.code ? " (" + esc(item.code) + ")" : "") +
+                        '</td><td>' + esc(item.reason.replaceAll("_", " ")) +
+                        '</td><td><div class="show-queue-actions">' +
+                        (item.reason === "show_closed"
+                          ? '<span class="show-queue-count">Voting closed</span>'
+                          : btn("Assign", "show-assign", item.id)) +
+                        btn("Dismiss", "show-dismiss", item.id) + '</div></td></tr>';
+                    }), true
+                  ) + '</div>' + (waiting.pages > 1 ? '<div class="table-footer"><span>Page ' +
+                    num(waiting.page) + ' of ' + num(waiting.pages) + '</span><div class="pagination">' +
+                    (waiting.page > 1 ? btn("Previous", "unassigned-page", waiting.page - 1) : "") +
+                    (waiting.page < waiting.pages ? btn("Next", "unassigned-page", waiting.page + 1) : "") +
+                    '</div></div>' : "")
                 : '<p class="show-queue-empty">No unassigned votes at this station.</p>') +
             '</section>' +
             '<section class="panel show-settings-panel show-spam-panel" aria-labelledby="show-spam-title">' +
@@ -1637,6 +1646,12 @@
         () => api("workspace/spam/review", {
           id: Number(id), action: release ? "release" : "dismiss",
         }));
+      return;
+    }
+    if (action === "unassigned-page") {
+      unassignedPage = Number(id);
+      await render();
+      document.getElementById("show-unassigned-title")?.scrollIntoView({block: "start"});
       return;
     }
     if (action === "show-assign") {

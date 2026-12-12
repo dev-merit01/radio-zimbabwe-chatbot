@@ -3015,3 +3015,27 @@ html[data-theme="dark"] .airvote-workspace .intelligence-stat:first-child {
     width: 100%;
   }
 }
+
+.unassigned-panel {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.unassigned-panel .show-queue-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.unassigned-panel time span {
+  display: block;
+  white-space: nowrap;
+}
+.unassigned-panel time span + span {
+  color: var(--muted);
+}
+.unassigned-panel .show-queue-actions {
+  gap: 8px;
+}
+@media (min-width: 761px) {
+  .unassigned-panel th:first-child { width: 38%; }
+  .unassigned-panel .show-queue-actions { flex-wrap: nowrap; }
+  .unassigned-panel td { vertical-align: top; }
+}
