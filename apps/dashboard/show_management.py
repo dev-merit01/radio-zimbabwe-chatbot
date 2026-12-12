@@ -17,7 +17,9 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.charts.auto_archive import queue_close, record_elapsed_closes
 from apps.accounts.context_processors import get_active_station
+from apps.voting.channels import sender_block_key
 from apps.voting.models import (
+    BlockedVotingPhone,
     ChartShow, InboundEvent, ReviewAudit, StationVotingConfig, UnassignedVote,
     SuspectedSpamVote, WeeklyChart,
 )
@@ -332,6 +334,42 @@ def set_routing_policy(request):
     return JsonResponse({"ok": True, "require_codes": enable})
 
 
+def sender_controls(user, rows):
+    if not user.is_superuser:
+        return {}
+    keys = {row.pk: sender_block_key(row.provider, row.sender) for row in rows}
+    blocked = set(BlockedVotingPhone.objects.filter(pk__in=set(keys.values())).values_list("pk", flat=True))
+    return {pk: ("unblock" if key in blocked else "block") for pk, key in keys.items() if key}
+
+
+@require_POST
+@api_access("admin")
+def change_sender_block(request):
+    if not request.user.is_superuser:
+        return JsonResponse({"error": "Super admin access required."}, status=403)
+    data = json.loads(request.body)
+    queues = {"spam": SuspectedSpamVote, "unassigned": UnassignedVote}
+    if (not isinstance(data, dict) or data.get("queue") not in queues
+            or type(data.get("id")) is not int or data.get("action") not in ("block", "unblock")):
+        raise ValueError("Choose a held message and sender action.")
+    station = get_active_station(request)
+    with transaction.atomic():
+        row = queues[data["queue"]].objects.filter(station=station, pk=data["id"]).first()
+        if row is None:
+            return JsonResponse({"error": "Message not found."}, status=404)
+        key = sender_block_key(row.provider, row.sender)
+        if not key:
+            raise ValueError("This message has no identifiable voting phone number.")
+        if data["action"] == "block":
+            _, changed = BlockedVotingPhone.objects.get_or_create(pk=key)
+        else:
+            changed, _ = BlockedVotingPhone.objects.filter(pk=key).delete()
+        if changed:
+            ReviewAudit.objects.create(station=station, actor=request.user,
+                action="sender_" + data["action"], details={"queue": data["queue"], "message_row": row.pk})
+    return JsonResponse({"ok": True})
+
+
 @require_GET
 @api_access("admin", station_admin_right="review")
 def unassigned_list(request):
@@ -345,8 +383,9 @@ def unassigned_list(request):
         meta = {"page": rows.number, "pages": rows.paginator.num_pages, "total": rows.paginator.count}
     else:
         rows = rows[:100]
+    controls = sender_controls(request.user, rows)
     return JsonResponse({**meta, "items": [
-        {"id": x.pk, "text": x.text, "reason": x.reason,
+        {"id": x.pk, "text": x.text, "reason": x.reason, "sender_action": controls.get(x.pk),
          "listener": "••••" + x.sender[-4:],
          "code": x.submitted_code,
          "intended_show_id": x.intended_show_id,
@@ -481,6 +520,7 @@ def suspicious_votes(request):
     rows = SuspectedSpamVote.objects.filter(
         station=station, state="pending",
     ).select_related("chart_show").order_by("-received_at", "-pk")[:100]
+    controls = sender_controls(request.user, rows)
     return JsonResponse({
         "station": station,
         "pending": SuspectedSpamVote.objects.filter(
@@ -489,6 +529,7 @@ def suspicious_votes(request):
         "items": [{
             "id": row.pk,
             "listener": "••••" + row.sender[-4:],
+            "sender_action": controls.get(row.pk),
             "text": row.vote_text,
             "show": row.chart_show.name if row.chart_show else "Historical chart",
             "reason": row.reason,

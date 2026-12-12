@@ -1433,3 +1433,8 @@ class StationSongBlock(models.Model):
                                     name="one_active_station_song_block")
         ]
         indexes = [models.Index(fields=("station", "song", "starts_at"))]
+
+
+class BlockedVotingPhone(models.Model):
+    fingerprint = models.CharField(max_length=64, primary_key=True)
+    created_at = models.DateTimeField(auto_now_add=True)

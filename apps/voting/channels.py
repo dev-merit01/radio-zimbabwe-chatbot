@@ -49,3 +49,9 @@ def phone_fingerprint(phone):
         ("airvote-voter-phone-v1:" + normalized).encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
+
+
+def sender_block_key(provider, sender):
+    if vote_source(provider) in {"whatsapp", "sms"}:
+        return phone_fingerprint(sender)
+    return ""

@@ -36,6 +36,7 @@ urlpatterns = [
     path("workspace/unassigned", show_management.unassigned_list),
     path("workspace/unassigned/assign", show_management.assign_unassigned, name="assign_unassigned"),
     path("workspace/unassigned/dismiss", show_management.dismiss_unassigned, name="dismiss_unassigned"),
+    path("workspace/sender-block", show_management.change_sender_block),
     path("workspace/spam", show_management.suspicious_votes),
     path("workspace/spam/review", show_management.review_suspicious_vote, name="review_suspicious_vote"),
     path("workspace/stations", station_management.list_stations),
