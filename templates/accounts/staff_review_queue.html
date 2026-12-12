@@ -1,4 +1,6 @@
+{% if not station_manager %}<p>{% if request.GET.held == '1' %}<a href="{% querystring held=None page=None q=None %}">Back to pending votes</a>{% else %}<a href="{% querystring held='1' page=None q=None %}">View suspected spam separately</a>{% endif %}</p>{% endif %}
 <form method="get" role="search" aria-label="Review queue" class="report-controls">
+  {% if request.GET.held == '1' %}<input type="hidden" name="held" value="1">{% endif %}
   <input type="hidden" name="tab" value="review">
   {% if selected_station %}<input type="hidden" name="station" value="{{ selected_station.pk }}">{% endif %}
   {% if show %}<input type="hidden" name="show" value="{{ show.pk }}">{% endif %}
@@ -30,6 +32,7 @@
 </section>
 {% endif %}
 
+{% if station_manager or request.GET.held == '1' %}
 <section class="review-group" aria-labelledby="flagged-heading">
   <header class="review-heading">
     <div><h3 id="flagged-heading">Flagged votes</h3><p>{% if show %}{{ show.name }}{% else %}Votes held for manual review.{% endif %}</p></div>
@@ -61,3 +64,4 @@
   </nav>
   {% endif %}
 </section>
+{% endif %}

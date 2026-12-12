@@ -23,10 +23,7 @@ from apps.voting.models import (
 from apps.voting.pipeline import lock_station
 from apps.voting.services import validate_submission
 
-from apps.voting.review_queue import studio_flags
-from apps.charts.routing import get_selected_show
-from django.db.models import Q
-from .workspace import api_access, page
+from .workspace import api_access
 
 
 def serialize(show):
@@ -474,24 +471,18 @@ def set_station_multiplier(request):
 def suspicious_votes(request):
     """Central administrator sees only the selected station's held messages."""
     station = get_active_station(request)
-    flags = SuspectedSpamVote.objects.filter(station=station, state="pending")
-    meta = {}
-    if request.GET.get("queue") == "1":
-        flags = studio_flags(station, get_selected_show(request))
-        query = request.GET.get("q", "").strip()[:100]
-        if query:
-            flags = flags.filter(Q(vote_text__icontains=query) | Q(vote_text="", text__icontains=query))
-        rows, meta = page(request, flags.select_related("chart_show").order_by("received_at", "pk"))
-        pending = meta["total"]
-    else:
-        rows = flags.select_related("chart_show").order_by("-received_at", "-pk")[:100]
-        pending = flags.count()
+    rows = SuspectedSpamVote.objects.filter(
+        station=station, state="pending",
+    ).select_related("chart_show").order_by("-received_at", "-pk")[:100]
     return JsonResponse({
-        "station": station, "pending": pending, **meta,
+        "station": station,
+        "pending": SuspectedSpamVote.objects.filter(
+            station=station, state="pending"
+        ).count(),
         "items": [{
             "id": row.pk,
             "listener": "••••" + row.sender[-4:],
-            "text": row.vote_text or row.text,
+            "text": row.vote_text,
             "show": row.chart_show.name if row.chart_show else "Historical chart",
             "reason": row.reason,
             "received_at": row.received_at.isoformat(),
