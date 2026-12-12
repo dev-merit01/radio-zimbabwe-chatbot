@@ -396,6 +396,32 @@ class StaffAccessTests(TestCase):
         self.assertContains(home, "Themes")
         self.assertContains(home, "Broadcast Executive")
 
+    def test_executive_and_super_admin_share_queue_and_updates(self):
+        from django.utils import timezone
+        from apps.voting.models import SuspectedSpamVote
+
+        selection = {"station": self.station.pk, "show": self.show.pk, "tab": "review"}
+        admin_query = {"show_id": self.show.pk}
+        for status in ("pending", "unidentified", "verified"):
+            CleanedSong.objects.create(station=self.station.pk, artist="Local", title=status,
+                                       canonical_name=f"Local - {status}", status=status)
+        flag = SuspectedSpamVote.objects.create(station=self.station.pk, chart_show=self.show,
+                                                provider="sms", message_id="sync", received_at=timezone.now())
+        executive = self.create("director", ["view_review"])
+        queue = self.client.get(self.home, selection)
+        self.assertEqual(queue.context["queue_count"], 3)
+        self.assertEqual(queue.context["pending_songs"].paginator.count, 2)
+        self.assertNotContains(queue, 'name="decision"')
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get("/api/workspace/overview", admin_query).json()["queue_count"], 3)
+        self.assertEqual(self.client.get("/api/workspace/songs", {"status": "pending"}).json()["total"], 2)
+        flags = self.client.get("/api/workspace/spam", {**admin_query, "queue": "1"}).json()
+        self.assertEqual([f["id"] for f in flags["items"]], [flag.pk])
+        SuspectedSpamVote.objects.filter(pk=flag.pk).update(state="dismissed")
+        self.assertEqual(self.client.get("/api/workspace/overview", admin_query).json()["queue_count"], 2)
+        self.client.force_login(executive)
+        self.assertEqual(self.client.get(self.home, selection).context["queue_count"], 2)
+
     def test_station_manager_can_verify_only_pending_songs_at_their_station(self):
         song = CleanedSong.objects.create(
             station=self.station.pk, artist="Example Artist", title="Local pending song",

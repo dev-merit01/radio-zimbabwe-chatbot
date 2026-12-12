@@ -19,7 +19,7 @@
 <label>Catalogue year <select name="year"><option value="">All years</option>{% for year in catalogue_years %}<option value="{{ year }}"{% if request.GET.year == year|stringformat:"s" %} selected{% endif %}>{{ year }}</option>{% endfor %}</select></label>
 <label>Artist or song title <input type="search" name="q" maxlength="100" value="{{ request.GET.q }}"></label><button class="button secondary">Search</button>{% if request.GET.q or request.GET.year %}<a href="{% querystring q=None year=None page=None %}">Clear filters</a>{% endif %}</form>
 {% for song in records %}
-{% if pending_songs_query != None and song.station == selected_station.pk %}
+{% if station_manager and song.station == selected_station.pk %}
 <article class="workspace-record"><strong>{{ song.title }}</strong><p>{{ song.artist }} · Catalogue year {{ song.catalogue_year }}</p>
 {% include "accounts/staff_song_actions.html" %}</article>
 {% else %}<div class="station-row"><div><strong>{{ song.title }}</strong><small>{{ song.artist }} · Catalogue year {{ song.catalogue_year }}</small></div></div>{% endif %}

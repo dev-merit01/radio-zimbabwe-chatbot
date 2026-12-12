@@ -24,7 +24,7 @@
   let pending = false;
   async function refresh() {
     const body = document.getElementById("report-body");
-    if (!body || pending || document.hidden || editing(body)) return;
+    if (!body || pending || document.hidden) return;
     pending = true;
     try {
       const response = await fetch(location.href, {headers: {"X-AirVote-Fragment": "report"}, cache: "no-store"});
@@ -35,11 +35,11 @@
       }
       const content = new DOMParser().parseFromString(await response.text(), "text/html");
       const next = content.getElementById("report-body");
-      if (next && !editing(body) && !document.hidden) {
+      if (next && !document.hidden) {
         const badge = document.getElementById("workspace-queue-count");
         if (badge && next.dataset.queueCount === undefined) { location.reload(); return; }
         if (badge) badge.textContent = next.dataset.queueCount;
-        body.replaceWith(next);
+        if (!editing(body)) body.replaceWith(next);
       }
     } catch { window.dispatchEvent(new Event("airvote-connection-failure")); }
     finally { pending = false; }

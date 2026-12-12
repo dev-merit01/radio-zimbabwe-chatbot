@@ -11,13 +11,13 @@
 {% if pending_songs != None %}
 <section class="review-group" aria-labelledby="pending-heading">
   <header class="review-heading">
-    <div><h3 id="pending-heading">Songs to verify</h3><p>Song entries for all chart shows at {{ selected_station.name }}.</p></div>
+    <div><h3 id="pending-heading">Songs to verify</h3><p>Song entries across {% if selected_station %}{{ selected_station.name }} shows{% else %}your stations{% endif %}.</p></div>
     <span class="review-count">{{ pending_songs.paginator.count }}</span>
   </header>
   {% for song in pending_songs %}
   <article class="workspace-record">
     <div class="review-record-heading"><h4>{{ song.title }}</h4><p>{{ song.artist }} · Catalogue year {{ song.catalogue_year }}</p></div>
-    {% include "accounts/staff_song_actions.html" %}
+    {% if station_manager %}{% include "accounts/staff_song_actions.html" %}{% endif %}
   </article>
   {% empty %}<p class="report-empty">{% if request.GET.q %}No songs match this search.{% else %}No songs awaiting verification.{% endif %}</p>{% endfor %}
   {% if pending_songs.has_other_pages %}

@@ -1,10 +1,9 @@
 """Resolve the current station, programme and navigation from the staff grant."""
 
-from django.db.models import F, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 
-from apps.voting.models import CleanedSong, SuspectedSpamVote
+from apps.voting.review_queue import review_flags, review_songs
 from .context_processors import local_station_logo
 from .staff_policy import Role, access_for, permitted, shows_for, stations_for
 
@@ -51,16 +50,13 @@ def workspace_scope(request):
         options = options.filter(station=station.pk)
     selected = options.filter(pk=show.pk) if show else options
     station_manager = bool(fixed_station and not fixed_show)
-    flag_filter = Q(chart_show__in=selected, station=F("chart_show__station"))
-    if station_manager and station and not show:
-        flag_filter |= Q(station=station.pk, chart_show__isnull=True)
-    flag_scope = SuspectedSpamVote.objects.filter(flag_filter)
+    station_scope = [station.pk] if station else stations.values("pk")
+    station_wide = user.is_superuser or station_manager or not (
+        fixed_show or (grant and grant.selected_shows_only)
+    )
+    flag_scope = review_flags(selected, station_scope if station_wide and not show else [])
     flags = flag_scope.filter(state="pending").select_related("chart_show").order_by("received_at", "pk")
-    pending_songs = None
-    if station_manager and station:
-        pending_songs = CleanedSong.objects.filter(
-            station=station.pk, status__in=CleanedSong.REVIEW_STATUSES,
-        ).order_by("created_at", "pk")
+    pending_songs = review_songs(station_scope) if station_wide and permitted(user, "view_review") else None
     nav = [
         (key, title, icon)
         for key, title, icon, right in SECTIONS

@@ -5,6 +5,7 @@ from django.conf import settings
 from django.core.paginator import Paginator
 from django.db import IntegrityError, connection
 from django.db.models import Sum, Count, Q
+from apps.voting.review_queue import review_songs, studio_flags
 from apps.voting.shared_catalogue import catalogue_year_options, verified_songs
 from apps.charts.excel import chart_workbook
 from django.http import JsonResponse
@@ -101,6 +102,9 @@ def overview(request):
     today = timezone.localdate()
     from apps.charts.periods import week_dates
     show = get_selected_show(request)
+    can_review = request.user.is_superuser or hasattr(request, "admin_station")
+    pending = review_songs([station]).count() if can_review else 0
+    flagged = studio_flags(station, show).count() if can_review else 0
     if show.kind != "legacy":
         if show.kind == "year_end":
             campaign_start, _ = campaign_local_dates(show)
@@ -132,10 +136,7 @@ def overview(request):
                 "vote_multiplier": multiplier,
             } if request.user.is_superuser else {}),
             "listeners": votes.values("user_id").distinct().count(),
-            "pending_songs": (
-                CleanedSong.objects.filter(station=station, status="pending").count()
-                if request.user.is_superuser or hasattr(request, "admin_station") else 0
-            ),
+            "pending_songs": pending, "queue_count": pending + flagged,
             "timeline": [
                 {"date": str(today - timedelta(days=6-i)),
                  "count": daily.get(today - timedelta(days=6-i), 0)}
@@ -176,10 +177,7 @@ def overview(request):
                 "vote_multiplier": multiplier,
             } if request.user.is_superuser else {}),
             "listeners": votes.values("user_id").distinct().count(),
-            "pending_songs": (
-                CleanedSong.objects.filter(station=station, status="pending").count()
-                if request.user.is_superuser or hasattr(request, "admin_station") else 0
-            ),
+            "pending_songs": pending, "queue_count": pending + flagged,
             "timeline": [
                 {
                     "date": str(start + timedelta(days=i)),
@@ -213,7 +211,9 @@ def songs(request):
         if status in {"pending", "rejected"}:
             return JsonResponse({"error": "Catalogue review is restricted to administrators."}, status=403)
         qs = qs.filter(status="verified")
-    if status in {"pending", "verified", "rejected"}:
+    if status == "pending":
+        qs = review_songs([station])
+    elif status in {"verified", "rejected"}:
         qs = qs.filter(status=status)
     years = list(catalogue_year_options(qs)) if request.GET.get("years") == "1" else []
     year = request.GET.get("year")
