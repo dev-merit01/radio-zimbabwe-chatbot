@@ -8,6 +8,7 @@ from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Coalesce
 
 from .catalogue_matching import normalise, variants
+from .song_blocks import blocked_target, reject_blocked_target
 from .edition_policy import candidate_ids_for_vote, eligible_votes
 from .freeform_matching import freeform_target
 from .models import (
@@ -172,6 +173,8 @@ def vote_is_archived(vote):
 def allowed_in_edition(vote, target):
     if vote_is_archived(vote):
         return False
+    if blocked_target(vote, target):
+        return False
     candidates = candidate_ids_for_vote(vote)
     return candidates is None or candidates.filter(song_id=target.pk).exists()
 
@@ -334,6 +337,8 @@ def apply_target_locked(current, target, method, reason):
     """Caller holds catalogue, station and vote locks, in that order."""
     from .pipeline import record_matching_diagnostic, update_song_tally
 
+    if reject_blocked_target(current, target):
+        return False
     if not allowed_in_edition(current, target):
         return hold_for_review(current, "edition_ineligible_or_archived", method)
     duplicate = already_counted(current, target)

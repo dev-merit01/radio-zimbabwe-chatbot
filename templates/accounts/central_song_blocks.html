@@ -1,0 +1,20 @@
+{% extends "accounts/staff_base.html" %}
+{% block content %}
+<section class="report-panel report-section">
+<h1>Central Radio voting blocks</h1>
+<p>Choose recordings to stop new votes across all Central Radio shows. Votes received before the block keep their original eligibility.</p>
+<nav class="toolbar" aria-label="Voting block lists">
+<a class="button secondary" href="?station=central_radio">Available songs</a>
+<a class="button secondary" href="?station=central_radio&amp;list=blocked">Blocked songs</a>
+</nav>
+<h2>{% if blocked %}Blocked songs{% else %}Available songs{% endif %}</h2>
+<form method="get" class="toolbar"><input type="hidden" name="station" value="central_radio">{% if blocked %}<input type="hidden" name="list" value="blocked">{% endif %}
+<label>Artist or song title <input type="search" name="q" value="{{ query }}" maxlength="160"></label><button class="button secondary">Search</button></form>
+<form method="post">{% csrf_token %}
+{% for song in records %}<label class="station-row"><span><input type="checkbox" name="songs" value="{{ song.pk }}"> <strong>{{ song.title }}</strong> · {{ song.artist }}</span></label>
+{% empty %}<p>No songs in this selection.</p>{% endfor %}
+{% if records %}<button class="button primary" name="action" value="{% if blocked %}allow{% else %}block{% endif %}">{% if blocked %}Allow new votes for selected songs{% else %}Block selected songs{% endif %}</button>{% endif %}
+</form>
+{% if records.has_other_pages %}<nav class="toolbar" aria-label="Catalogue pages">{% if records.has_previous %}<a href="{% querystring page=records.previous_page_number %}">Previous</a>{% endif %}<span>Page {{ records.number }} of {{ records.paginator.num_pages }}</span>{% if records.has_next %}<a href="{% querystring page=records.next_page_number %}">Next</a>{% endif %}</nav>{% endif %}
+</section>
+{% endblock %}

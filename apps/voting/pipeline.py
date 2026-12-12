@@ -19,6 +19,7 @@ from .models import (
     ReviewAudit,
     StationState,
 )
+from .song_blocks import CENTRAL, reject_blocked_target, with_block_status
 from .presentation import music_name
 from .artist_credits import combine_artist_credits
 
@@ -50,6 +51,8 @@ def duplicate_adjustments(station, mappings, date_range=None):
             .values("cleaned_song_id")[:1]
         )
     )
+    if station == CENTRAL:
+        votes = with_block_status(votes, OuterRef("song_id")).filter(station_blocked=False)
     groups = (
         votes.order_by()
         .values("vote_date", "song_id")
@@ -97,7 +100,7 @@ def rebuild_tallies(station, song_ids=None, date_range=None):
         # RawSongTally intentionally retains all received submissions. Exclude
         # new votes not yet approved by AI/reviewer from published counts.
         excluded = RawVote.objects.filter(
-            station=station, ai_status__in=("awaiting", "review", "duplicate", "rejected"),
+            station=station,
             match_key__in=mapping_qs.order_by().values("match_key"),
         ).annotate(
             song_id=Subquery(
@@ -105,6 +108,11 @@ def rebuild_tallies(station, song_ids=None, date_range=None):
                 .order_by().values("cleaned_song_id")[:1]
             )
         )
+        exclude_vote = Q(ai_status__in=("awaiting", "review", "duplicate", "rejected"))
+        if station == CENTRAL:
+            excluded = with_block_status(excluded, OuterRef("song_id"))
+            exclude_vote = (exclude_vote & Q(station_blocked=False)) | Q(station_blocked=True, chart_show__kind="legacy")
+        excluded = excluded.filter(exclude_vote)
         if date_range is not None:
             excluded = excluded.filter(vote_date__range=date_range)
         exclusions = {
@@ -143,16 +151,20 @@ def update_song_tally(station, song_id, date):
         or 0
     )
     # Votes awaiting or declined by AI stay in raw auditing totals only.
-    excluded = RawVote.objects.filter(
-        station=station, vote_date=date, match_key__in=keys,
-        ai_status__in=("awaiting", "review", "duplicate", "rejected"),
-    ).count()
+    recorded = RawVote.objects.filter(station=station, vote_date=date, match_key__in=keys)
+    excluded_status = Q(ai_status__in=("awaiting", "review", "duplicate", "rejected"))
+    if station == CENTRAL:
+        recorded = with_block_status(recorded, song_id)
+        excluded_status = (excluded_status & Q(station_blocked=False)) | Q(station_blocked=True, chart_show__kind="legacy")
+    excluded = recorded.filter(excluded_status).count()
     count = max(0, count - excluded)
     if not settings.ALLOW_REPEAT_SONG:
         votes = RawVote.objects.filter(
             station=station, vote_date=date, match_key__in=keys,
             ai_status__in=("legacy", "approved"),
         )
+        if station == CENTRAL:
+            votes = with_block_status(votes, song_id).filter(station_blocked=False)
         counts = votes.aggregate(
             total=Count("id"), listeners=Count("user_id", distinct=True)
         )
@@ -520,6 +532,8 @@ def process_vote_with_ai(vote):
                 pk=chosen.pk, station__in=catalogue_stations(station), status="verified",
                 artist=chosen.artist, title=chosen.title,
             ).first()
+        if chosen and reject_blocked_target(current, chosen):
+            return
         if chosen and settings.ADAPTIVE_VOTE_LEARNING:
             from .adaptive_learning import allowed_in_edition
 

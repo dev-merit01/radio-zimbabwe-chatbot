@@ -91,6 +91,7 @@ def decision_for(vote):
 
 def apply_decision_locked(vote):
     """Caller holds the station lock. Return None only if ordinary matching should run."""
+    from .song_blocks import reject_blocked_target
     rule, reason = decision_for(vote)
     if not reason:
         return None
@@ -99,6 +100,8 @@ def apply_decision_locked(vote):
     if rule and rule.target_id:
         if rule.target.status != "verified" or rule.target.station not in catalogue_stations(vote.station):
             rule, reason = None, "stale_review_target"
+        elif reject_blocked_target(vote, rule.target):
+            return "rejected"
         elif not allowed_in_edition(vote, rule.target):
             rule, reason = None, "edition_ineligible_or_archived"
     if rule and set_ballot_outcome(vote, rule.target, automatic=True):

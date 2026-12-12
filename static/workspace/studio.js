@@ -331,6 +331,8 @@
               : "Song catalogue",
           (page === "review" && overview.station === "radio_zimbabwe"
             ? '<p class="hint">AirVote automatically rechecks pending songs every 10 minutes.</p>' : "") +
+          (page === "catalogue" && overview.station === "central_radio" && (permissions.is_admin || stationAdmin || managerStudio)
+            ? '<a class="button secondary" href="/accounts/staff/catalogue/blocks/?station=central_radio">Block songs for Central Radio</a>' : "") +
           search() +
             (page === "catalogue" ? `<label class="toolbar">Catalogue year <select id="catalogue-year"><option value="">All years</option>${d.years.map(year => `<option ${String(year) === catalogueYear ? "selected" : ""}>${esc(year)}</option>`).join("")}</select></label>` : "") +
             (rows.length
