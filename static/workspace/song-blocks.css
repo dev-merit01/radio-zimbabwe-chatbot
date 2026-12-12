@@ -1,0 +1,30 @@
+.song-blocks { width: min(100%, 70rem); margin-inline: auto; color: var(--ink); }
+.song-blocks header p { color: var(--muted); max-width: 72ch; line-height: 1.5; }
+.block-tabs, .block-pages, .block-search, .block-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.block-tabs { margin: 1.25rem 0 .85rem; gap: .25rem; }
+.block-tabs a { padding: .65rem 1rem; color: var(--muted); border-bottom: 3px solid transparent; text-decoration: none; font-weight: 650; }
+.block-tabs a[aria-current] { color: var(--ink); border-color: var(--green); }
+.block-panel { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; }
+.block-search, .block-actions, .block-pages, .block-empty { padding: 1rem; }
+.block-search { align-items: flex-end; }
+.block-search label { display: grid; flex: 1 1 12rem; max-width: 30rem; gap: .35rem; font-weight: 600; }
+.block-search input[type=search] { width: 100%; min-height: 40px; padding: .5rem .75rem; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--paper); }
+.block-actions { justify-content: space-between; position: sticky; top: 0; z-index: 1; background: var(--paper); border-block: 1px solid var(--line); }
+.block-actions span, .block-pages span { font-size: .9rem; color: var(--muted); }
+.block-record, .block-columns { display: grid; grid-template-columns: 1.2rem minmax(0, 1.2fr) minmax(0, 1fr); gap: .8rem; align-items: center; padding: .7rem 1rem; }
+.block-columns { font-size: .8rem; font-weight: 650; color: var(--muted); background: var(--bg); }
+.block-columns span:first-child { grid-column: 2; }
+.block-record { cursor: pointer; border-top: 1px solid var(--line); min-height: 46px; overflow-wrap: anywhere; }
+.block-record span { color: var(--muted); }
+.block-record:hover, .block-record:has(:checked) { background: var(--mint); }
+.block-record:focus-within { outline: 2px solid var(--green); outline-offset: -2px; }
+.block-record input { width: 18px; height: 18px; margin: 0; accent-color: var(--green); }
+.block-pages { border-top: 1px solid var(--line); }
+.block-pages span { margin-right: auto; }
+@media (max-width: 640px) {
+  .block-columns { display: none; }
+  .block-record { grid-template-columns: 1.2rem minmax(0, 1fr); row-gap: .15rem; }
+  .block-record input { grid-row: span 2; }
+  .block-record span { grid-column: 2; font-size: .9rem; }
+  .block-actions .button { white-space: normal; }
+}
