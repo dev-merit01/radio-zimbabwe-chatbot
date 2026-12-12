@@ -46,7 +46,7 @@ def revision(station, songs):
     approved_aliases = SongAlias.objects.filter(
         station__in=catalogue_stations(station), song__status="verified", is_approved=True, kind__in=("full", "title"),
     ).order_by("pk").values_list("song_id", "kind", "normalised")
-    editions = EligibleEdition.objects.filter(station=station, chart_show__eligibility_enforced=True, status="locked").order_by(
+    editions = EligibleEdition.objects.filter(station=station, status="locked").order_by(
         "pk", "candidates__song_id").values_list("chart_show_id", "voting_start", "voting_end", "candidates__song_id")
     decisions = BallotDecision.objects.filter(chart_show__station=station).aggregate(latest=Max("updated_at"), total=Count("pk"))
     return digest(["station-review-4", str(decisions["latest"]), decisions["total"], llm.VERSION, settings.VOTE_EXTRACTION_MODEL,

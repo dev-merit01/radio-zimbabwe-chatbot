@@ -18,6 +18,7 @@ urlpatterns = [
     path("workspace/eligibility", eligibility.list_editions),
     path("workspace/eligibility/search", eligibility.search_candidates),
     path("workspace/eligibility/create", eligibility.create_edition),
+    path("workspace/eligibility/import", eligibility.import_candidates),
     path("workspace/eligibility/candidate", eligibility.edit_candidate),
     path("workspace/eligibility/suggest", eligibility.suggest_song),
     path("workspace/eligibility/submit", eligibility.submit_edition),

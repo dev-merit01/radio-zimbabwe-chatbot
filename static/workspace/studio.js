@@ -77,10 +77,10 @@
             method: "POST",
             headers: {
               ...headers,
-              "Content-Type": "application/json",
+              ...(data instanceof FormData ? {} : {"Content-Type": "application/json"}),
               "X-CSRFToken": $("csrf-token").value,
             },
-            body: JSON.stringify(data),
+            body: data instanceof FormData ? data : JSON.stringify(data),
           }
         : {}),
     });
@@ -514,6 +514,7 @@
             ? '<div class="eligible-search">' +
               '<div class="eligible-search-heading"><h3>Add verified songs</h3>' +
               '<p>Search by artist or song title in the shared verified catalogue.</p></div>' +
+              btn("Add eligible songs from Excel", "eligible-import") +
               '<form id="eligible-search-form" class="eligible-search-controls">' +
               '<label for="eligible-search-input" class="sr-only">Search verified songs</label>' +
               '<input id="eligible-search-input" name="q" type="search" maxlength="100" required' +
@@ -1161,6 +1162,7 @@
         $("modal").close();
         toast(Number.isInteger(result?.votes_approved) ? "Votes approved: " + result.votes_approved : "Saved successfully.");
         await render();
+        result?.afterSave?.();
       } catch (err) {
         $("modal-error").textContent = err.message;
       } finally {
@@ -1455,6 +1457,21 @@
       } catch (error) { toast(error.message); }
       return;
     }
+    if (action === "eligible-import") {
+      const editionId = selectedEditionId;
+      modal("Add eligible songs from Excel",
+        '<p>Upload an Excel workbook with Artist and Song title columns. Verified catalogue matches will be added to this draft. Duplicates are skipped.</p>' +
+        '<label class="field">Workbook<input type="file" name="workbook" accept=".xlsx" required></label>',
+        async (fields) => {
+          fields.set("edition_id", editionId);
+          const result = await api("workspace/eligibility/import", fields);
+          return {afterSave: () => modal("Excel import results",
+            "<p>" + num(result.added) + " added · " + num(result.duplicates) +
+            " duplicates skipped · " + num(result.issues.length) + " rows need attention</p>" +
+            result.issues.map(issue => "<div>" + esc(issue) + "</div>").join(""))};
+        });
+      return;
+    }
     if (action === "eligible-suggest") {
       modal("Propose a new song",
         field("Main artist", "artist") + featuredArtistsFields() +
@@ -1468,9 +1485,10 @@
       return;
     }
     if (action === "eligible-submit") {
-      modal("Publish eligible list",
-        "<p>This makes the selected verified songs eligible for the programme. You can publish without administrator approval. Once published, the list cannot be changed during voting.</p>",
+      modal("Publish for new votes",
+        "<p>The list applies to votes received from publication onward for this edition. Earlier votes keep their original eligibility, including messages still being processed. The published list is locked.</p>",
         () => api("workspace/eligibility/submit", {
+          new_votes_only: true,
           edition_id: selectedEditionId,
         }));
       return;

@@ -1,8 +1,12 @@
 """Presenter-owned chart shortlists: draft, publish, immutable eligibility."""
 import json
+from collections import defaultdict
+
+from apps.voting.catalogue_additions import excel_rows, key
 from datetime import date, timedelta
 
 from django.db import transaction
+from django.db.models.functions import Coalesce
 from django.db.models import Count
 from django.http import JsonResponse
 from django.utils import timezone
@@ -208,7 +212,7 @@ def list_editions(request):
         "broadcast_weekday": show.broadcast_weekday,
         "kind": show.kind,
         "suggested_chart_date": str(next_chart_date) if next_chart_date else None,
-        "eligibility_enforced": show.eligibility_enforced,
+        "eligibility_enforced": show.eligibility_enforced or bool(chosen and chosen.status == "locked"),
         "is_admin": request.user.is_superuser and not hasattr(request, "workspace_show"),
         "can_publish": _permitted(request, "publish_eligible") and not show.is_archived,
         "can_prepare": _permitted(request) and not show.is_archived,
@@ -227,6 +231,10 @@ def list_editions(request):
             station=show.station, chart_show=show,
             vote_date__range=(chosen.voting_start, chosen.voting_end),
         ).exclude(match_key__in=keys)
+        if chosen.eligible_from:
+            other = other.alias(received=Coalesce("receipt__received_at", "created_at")).filter(
+                received__gte=chosen.eligible_from
+            )
         payload["nomination_interest"] = list(
             other.values("display_name").annotate(n=Count("id"))
             .order_by("-n", "display_name")[:25]
@@ -302,6 +310,42 @@ def edit_candidate(request):
 
 
 @require_POST
+@api_access(multipart=True)
+def import_candidates(request):
+    if not _permitted(request):
+        return JsonResponse({"error": "Presenter assignment required."}, status=403)
+    rows = excel_rows(request.FILES.get("workbook"))
+    station = get_active_station(request)
+    with transaction.atomic():
+        lock_station(station)
+        edition = _edition(request, int(request.POST.get("edition_id", "")), lock=True)
+        if edition.chart_show.is_archived or edition.status not in ("draft", "returned", "submitted"):
+            raise ValueError("Choose an editable candidate list.")
+        directory = defaultdict(list)
+        for pk, artist, title in _catalogue(request, station).values_list("pk", "artist", "title"):
+            directory[key(artist), key(title)].append(pk)
+        existing = set(edition.candidates.values_list("song_id", flat=True))
+        additions = set()
+        issues = []
+        for row, artist, title, error in rows:
+            matches = directory.get((key(artist), key(title)), ())
+            if error or len(matches) != 1:
+                issues.append(f"Row {row}: {error or 'No unique verified catalogue match.'}")
+            elif matches[0] not in existing:
+                additions.add(matches[0])
+        EditionCandidate.objects.bulk_create([
+            EditionCandidate(edition=edition, song_id=pk) for pk in sorted(additions)
+        ])
+        if additions:
+            ReviewAudit.objects.create(
+                station=station, actor=request.user, action="edition_candidate_import",
+                details={"edition_id": edition.pk, "song_ids": sorted(additions)},
+            )
+    return JsonResponse({"added": len(additions), "issues": issues,
+                         "duplicates": len(rows) - len(issues) - len(additions)})
+
+
+@require_POST
 @api_access()
 def suggest_song(request):
     if not _permitted(request):
@@ -369,19 +413,19 @@ def submit_edition(request):
             raise ValueError("Programme dates changed. Create a new candidate list.")
         if edition.voting_end < timezone.localdate():
             raise ValueError("Cannot publish a past edition.")
-        # Never apply a new eligibility filter retroactively to recorded votes.
-        if RawVote.objects.filter(
+        prospective = data.get("new_votes_only") is True
+        if not prospective and (RawVote.objects.filter(
             station=station, chart_show=edition.chart_show,
             vote_date__range=(edition.voting_start, edition.voting_end),
         ).exists() or InboundEvent.objects.filter(
             station=station, chart_show=edition.chart_show,
             received_at__date__range=(edition.voting_start, edition.voting_end),
-        ).exists():
+        ).exists()):
             raise ValueError(
                 "Votes have already been received for this edition. "
                 "Prepare the candidate list for the next edition."
             )
-        if (edition.voting_start <= timezone.localdate() <= edition.voting_end
+        if (not prospective and edition.voting_start <= timezone.localdate() <= edition.voting_end
                 and edition.chart_show.accepts_at(timezone.now())):
             raise ValueError(
                 "Voting is currently open for this edition. "
@@ -405,12 +449,13 @@ def submit_edition(request):
         edition.status = "locked"
         edition.approved_by = request.user
         edition.approved_at = timezone.now()
+        edition.eligible_from = edition.approved_at if prospective else None
         edition.note = ""
         edition.save(update_fields=[
-            "status", "approved_by", "approved_at", "note", "updated_at",
+            "status", "approved_by", "approved_at", "eligible_from", "note", "updated_at",
         ])
         show = edition.chart_show
-        if not show.eligibility_enforced:
+        if not prospective and not show.eligibility_enforced:
             show.eligibility_enforced = True
             show.save(update_fields=["eligibility_enforced", "updated_at"])
         ReviewAudit.objects.create(

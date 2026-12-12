@@ -744,3 +744,54 @@ class PresenterEligibleEditionsTests(TestCase):
         self.assertEqual(EligibleEdition.objects.get(pk=eid).status, "draft")
         self.saturday.refresh_from_db()
         self.assertFalse(self.saturday.eligibility_enforced)
+
+    def test_publish_for_new_votes_preserves_receipts_and_other_editions(self):
+        from apps.accounts.staff_reporting import counted_votes
+        from apps.voting.adaptive_learning import allowed_in_edition
+        from apps.voting.models import InboundEvent
+
+        eid = self.create_edition()
+        self.add_candidate(eid)
+        self.raw_vote(self.outsider, "before")
+        receipt = InboundEvent.objects.create(
+            station=self.saturday.station, chart_show=self.saturday, message_id="delayed",
+            provider="sms", received_at=timezone.now(),
+        )
+        result = self.post("eligibility/submit", {"edition_id": eid, "new_votes_only": True})
+        self.assertEqual(result.status_code, 200, result.content)
+        self.raw_vote(self.outsider, "delayed")
+        RawVote.objects.filter(user__user_ref="delayed").update(receipt=receipt)
+        self.raw_vote(self.outsider, "after")
+        self.raw_vote(self.song, "listed")
+        self.raw_vote(self.outsider, "next-edition")
+        RawVote.objects.filter(user__user_ref="next-edition").update(vote_date=self.next_saturday + timedelta(days=1))
+        self.assertEqual(counts_for_show(self.saturday, self.start, self.next_saturday),
+                         {self.outsider.pk: 2, self.song.pk: 1})
+        self.assertEqual(set(counted_votes(RawVote.objects.all()).values_list("user__user_ref", flat=True)),
+                         {"before", "delayed", "listed", "next-edition"})
+        for vote in RawVote.objects.exclude(user__user_ref="listed"):
+            self.assertEqual(allowed_in_edition(vote, self.outsider), vote.user.user_ref != "after")
+
+    def test_import_verified_candidates_excel_is_idempotent(self):
+        from io import BytesIO
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from openpyxl import Workbook
+
+        eid = self.create_edition()
+        self.add_candidate(eid)
+        book = Workbook()
+        for row in [("Artist", "Song title"), (self.song.artist, self.song.title),
+                    (self.outsider.artist, self.outsider.title), (self.outsider.artist, self.outsider.title),
+                    ("Missing", "Recording")]:
+            book.active.append(row)
+        data = BytesIO()
+        book.save(data)
+        for expected in (1, 0):
+            response = self.client.post("/api/workspace/eligibility/import", {
+                "edition_id": eid, "workbook": SimpleUploadedFile("songs.xlsx", data.getvalue()),
+            })
+            self.assertEqual(response.status_code, 200, response.content)
+            self.assertEqual(response.json()["added"], expected)
+            self.assertEqual(response.json()["duplicates"], 3 - expected)
+            self.assertIn("Row 5", response.json()["issues"][0])
+            self.assertEqual(EditionCandidate.objects.filter(edition_id=eid).count(), 2)

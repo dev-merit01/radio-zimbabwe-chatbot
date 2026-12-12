@@ -10,7 +10,6 @@ from django.core.paginator import Paginator
 from django.db.models import (
     Case,
     Count,
-    Exists,
     F,
     IntegerField,
     Max,
@@ -24,8 +23,8 @@ from django.db.models import (
 from django.db.models.functions import Coalesce, RowNumber, TruncDate, TruncHour
 from django.utils import timezone
 
+from apps.voting.edition_policy import eligible_votes
 from apps.voting.models import (
-    EditionCandidate,
     InboundEvent,
     MatchKeyMapping,
     RawVote,
@@ -61,17 +60,7 @@ def counted_votes(raw):
         .annotate(song_key=Subquery(mapping.values("cleaned_song_id")[:1]))
         .exclude(song_key=None)
     )
-    shortlist = EditionCandidate.objects.filter(
-        edition__chart_show_id=OuterRef("chart_show_id"),
-        edition__station=OuterRef("station"),
-        edition__status="locked",
-        edition__voting_start__lte=OuterRef("vote_date"),
-        edition__voting_end__gte=OuterRef("vote_date"),
-        song_id=OuterRef("song_key"),
-    )
-    eligible = eligible.filter(
-        Q(chart_show__eligibility_enforced=False) | Exists(shortlist)
-    )
+    eligible = eligible_votes(eligible, OuterRef("song_key"))
     overrides = StationVotingConfig.objects.exclude(repeat_song_policy="inherit")
     allow = Q(
         station__in=overrides.filter(repeat_song_policy="allow").values("station")
