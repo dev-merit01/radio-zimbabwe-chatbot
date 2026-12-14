@@ -316,7 +316,7 @@
               chart(data.top100, data.comparison),
             permissions.can_export !== false ? `<a class="button secondary" href="/api/workspace/export?limit=${chartSize}&period=${chartPeriod}&show_id=${selectedShowId}">Save Excel sheet</a>` : "",
           ) +
-          '</div><aside class="side-stack"><section class="panel activity-card"><h2>Submission activity</h2><p>Submissions received by day.</p><canvas id="timeline" width="520" height="250" aria-label="Daily vote counts" role="img"></canvas><p id="timeline-summary" class="sr-only"></p></section>' +
+          '</div><aside class="side-stack"><section class="panel activity-card"><h2>Submission activity</h2><p>Submissions received with a valid chart show code, by day.</p><canvas id="timeline" width="520" height="250" aria-label="Daily vote counts" role="img"></canvas><p id="timeline-summary" class="sr-only"></p></section>' +
           (permissions.can_review
             ? '<section class="review-callout"><h3>' +
               num(overview.pending_songs) +
