@@ -260,9 +260,8 @@ def reporting_start(last, period):
     return last - timedelta(days=6 if period == "week" else 0)
 
 
-def studio_vote_summary(show, last, period):
+def studio_vote_summary(show, last, period, *, station_view):
     """Use the staff report population for the studio's activity cards."""
-    station_view = show.kind == "legacy"
     from apps.voting.models import ChartShow
     show_ids = (ChartShow.objects.filter(station=show.station, is_archived=False)
                 .exclude(kind="legacy").values("pk") if station_view else [show.pk])

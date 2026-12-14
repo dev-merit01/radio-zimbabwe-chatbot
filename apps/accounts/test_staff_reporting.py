@@ -5,7 +5,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.accounts.models import BroadcastStation, StaffAccess
+from apps.accounts.models import AccountProfile, BroadcastStation, PresenterAssignment, StaffAccess
 from apps.voting.models import (
     ChartShow,
     CleanedSong,
@@ -209,7 +209,7 @@ class DirectorReportingTests(TestCase):
         songs = self.client.get(self.home, {"show": sibling.pk, "tab": "catalogue"})
         self.assertEqual([row.title for row in songs.context["records"]], ["Music"])
 
-    def test_four_roles_share_received_counted_and_pending_totals(self):
+    def test_roles_share_coded_submission_totals_within_their_scope(self):
         self.vote()
         self.vote()
         self.vote(vote_date=timezone.localdate() - timedelta(days=2))
@@ -219,15 +219,22 @@ class DirectorReportingTests(TestCase):
         for status in ("pending", "unidentified"):
             CleanedSong.objects.create(station=self.show.station, artist="Artist", title=status,
                                        canonical_name=f"Artist - {status}", status=status)
-        for role in ("director", "manager", "station_admin", "superuser"):
+        self.vote(submitted_code="", ai_status="review")
+        UnassignedVote.objects.create(station=self.show.station, provider="bird", message_id="uncoded",
+                                      received_at=timezone.now())
+        for role in ("director", "manager", "admin", "station_admin", "superuser", "presenter"):
             with self.subTest(role=role):
                 user = get_user_model().objects.create_user(f"parity-{role}", is_superuser=role == "superuser")
                 if role != "superuser":
                     grant = StaffAccess.objects.create(user=user, role=role, privileges=["view_overview", "view_review"])
                     grant.stations.add(self.show.station)
+                if role == "presenter":
+                    AccountProfile.objects.update_or_create(user=user, defaults={"station": self.show.station})
+                    PresenterAssignment.objects.create(user=user, chart_show=self.show)
+                    grant.shows.add(self.show)
                 self.client.force_login(user)
                 for period, expected in (("today", (3, 1, 1)), ("week", (4, 2, 1))):
-                    if role in ("director", "manager"):
+                    if role in ("director", "manager", "admin"):
                         response = self.client.get(self.home, {"station": self.show.station, "show": self.show.pk,
                                                               "tab": "overview", "period": period})
                         self.assertEqual(response.status_code, 200)
@@ -237,4 +244,8 @@ class DirectorReportingTests(TestCase):
                                                    "report_period": period}, headers={"X-AirVote-Station": self.show.station})
                         self.assertEqual(response.status_code, 200)
                         result = tuple(response.json()[k] for k in ("received", "verified_votes", "pending_songs"))
+                    if role == "presenter":
+                        self.assertEqual(response.json()["report_period"], period)
+                        self.assertFalse(response.json()["can_review"])
+                        expected = (*expected[:2], 0)
                     self.assertEqual(result, expected)

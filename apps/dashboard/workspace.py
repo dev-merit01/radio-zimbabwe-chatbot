@@ -105,9 +105,9 @@ def overview(request):
     can_review = request.user.is_superuser or hasattr(request, "admin_station")
     pending = review_songs([station]).count() if can_review else 0
     period = request.GET.get("report_period")
-    if period in ("today", "week") and can_review:
+    if period in ("today", "week"):
         from apps.accounts.staff_reporting import studio_vote_summary
-        summary = studio_vote_summary(show, today, period)
+        summary = studio_vote_summary(show, today, period, station_view=can_review and show.kind == "legacy")
         return JsonResponse({
             **summary, "today": str(today), "updated_at": timezone.now().isoformat(),
             "station": station, "chart_show_id": show.pk, "chart_show": show.name,
