@@ -27,6 +27,11 @@ def limit_scoring_details(payload, user):
     Filtering at the API boundary also protects chart exports and clients
     that call the endpoints directly instead of using the AirVote workspace.
     """
+    for group in ("top100", "entries"):
+        for row in payload.get(group, []):
+            row["chart_votes"] = row["score"]
+    for edition in payload.get("charts", []):
+        edition["chart_votes"] = edition["total_score"]
     if getattr(user, "is_superuser", False):
         return payload
     payload.pop("vote_multiplier", None)

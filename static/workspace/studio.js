@@ -180,15 +180,13 @@
   }
   function chart(rows, comparison = {}) {
     if (!rows.length) return empty;
-    const showScore = rows.some((r) => r.score !== undefined && r.score !== r.count);
     const previousLabel = comparison.label === "Previous annual chart"
       ? "Last year" : "Last week";
     return table(
-      ["Position", "Song", "Votes", ...(showScore ? ["Weighted points"] : []),
+      ["Position", "Song", "Votes",
         previousLabel, "Movement"],
       rows.map((r) =>
-        `<tr><td class="chart-rank">#${num(r.rank)}</td><td><strong>${esc(r.title)}</strong><br><small>${esc(r.artists)}</small>${r.bonus_points ? `<br><small>One-time adjustment: +${num(r.bonus_points)} chart points</small>` : ""}</td><td class="vote-count">${num(r.count)}</td>` +
-        (showScore ? `<td class="vote-count">${num(r.score ?? r.count)}</td>` : "") +
+        `<tr><td class="chart-rank">#${num(r.rank)}</td><td><strong>${esc(r.title)}</strong><br><small>${esc(r.artists)}</small>${r.bonus_points ? `<br><small>One-time adjustment: +${num(r.bonus_points)} chart points</small>` : ""}</td><td class="vote-count">${num(r.chart_votes ?? r.score ?? r.count)}</td>` +
         '<td class="chart-previous-rank">' +
           (r.previous_rank == null ? '—' : '#' + num(r.previous_rank)) +
           '</td><td>' + chartMovement(r) + '</td></tr>'
@@ -313,7 +311,7 @@
           '<div class="content-grid"><div>' +
           panel(
             chartPeriod === "year_end" ? "Year-to-date Top " + chartSize : "Live weekly Top " + chartSize,
-            `<form id="chart-options" class="toolbar"><label>Period <select name="period"><option value="weekly" ${chartPeriod === "weekly" ? "selected" : ""} ${selectedShow?.kind === "year_end" ? "disabled" : ""}>Weekly chart</option><option value="year_end" ${chartPeriod === "year_end" || selectedShow?.kind === "year_end" ? "selected" : ""}>Annual countdown</option></select></label><chart-depth><label>Positions to show <input name="size" type="number" inputmode="numeric" min="1" max="100" required value="${chartSize}"></label></chart-depth><button class="button secondary">Show chart</button></form><p class="hint chart-period-meta">${esc(data.week_start)} to ${esc(data.week_end)} · Verified votes only${permissions.is_admin ? " · " + (data.vote_multiplier > 1 ? "Weighted scoring ×" + data.vote_multiplier + " (votes remain unchanged)" : "1 vote = 1 point") : ""}</p>` +
+            `<form id="chart-options" class="toolbar"><label>Period <select name="period"><option value="weekly" ${chartPeriod === "weekly" ? "selected" : ""} ${selectedShow?.kind === "year_end" ? "disabled" : ""}>Weekly chart</option><option value="year_end" ${chartPeriod === "year_end" || selectedShow?.kind === "year_end" ? "selected" : ""}>Annual countdown</option></select></label><chart-depth><label>Positions to show <input name="size" type="number" inputmode="numeric" min="1" max="100" required value="${chartSize}"></label></chart-depth><button class="button secondary">Show chart</button></form><p class="hint chart-period-meta">${esc(data.week_start)} to ${esc(data.week_end)} · Votes include any chart adjustments</p>` +
               chartMovementSummary(data.top100, data.comparison) +
               chart(data.top100, data.comparison),
             permissions.can_export !== false ? `<a class="button secondary" href="/api/workspace/export?limit=${chartSize}&period=${chartPeriod}&show_id=${selectedShowId}">Save Excel sheet</a>` : "",
@@ -857,10 +855,10 @@
           `<form id="search-form" class="toolbar" role="search"><label>Year <input id="archive-year-search" name="q" type="number" min="1900" max="9999" aria-label="Filter archive year" value="${esc(query || d.year)}"></label><button class="button secondary" type="submit">Load</button></form>` +
             (d.charts.length
               ? table(
-                  ["Edition", "Voting period", "Votes", ...(permissions.is_admin ? ["Weighted points"] : []), "Open"],
+                  ["Edition", "Voting period", "Votes", "Open"],
                   d.charts.map(
                     (c) =>
-                      `<tr><td>${c.is_year_end ? "Year-end Top 50" : "Top " + c.chart_size + " · " + (c.chart_date || "Week " + c.week_number)}</td><td>${esc(c.week_start)} – ${esc(c.week_end)}</td><td>${num(c.total_votes)}</td>${permissions.is_admin ? `<td>${num(c.total_score)} (×${c.vote_multiplier})</td>` : ""}<td>${btn("View chart", "archive", c.id)}</td></tr>`,
+                      `<tr><td>${c.is_year_end ? "Year-end Top 50" : "Top " + c.chart_size + " · " + (c.chart_date || "Week " + c.week_number)}</td><td>${esc(c.week_start)} – ${esc(c.week_end)}</td><td>${num(c.chart_votes ?? c.total_score ?? c.total_votes)}</td><td>${btn("View chart", "archive", c.id)}</td></tr>`,
                   ),
                 )
               : empty),

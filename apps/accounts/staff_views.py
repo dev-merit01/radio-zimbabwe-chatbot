@@ -290,6 +290,7 @@ def staff_workspace(request):
                     "artists": e.artist,
                     "title": e.title,
                     "count": e.vote_count, "bonus_points": e.bonus_points,
+                    "chart_votes": e.vote_count * edition.vote_multiplier + e.bonus_points,
                 }
                 for e in edition.entries.order_by("rank")
             ]
