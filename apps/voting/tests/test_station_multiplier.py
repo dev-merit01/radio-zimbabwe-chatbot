@@ -94,6 +94,7 @@ class StationMultiplierTests(TestCase):
         run_one(VoteJob)
         result = self.client.get("/api/chart/today", {"show_id": self.show.id}).json()
         self.assertEqual((result["total_votes"], result["total_score"]), (2, 4))
+        self.assertEqual(result["top100"][0]["chart_votes"], 4)
 
     def test_multiplier_restricted_to_superadmin_and_selected_station(self):
         reader = get_user_model().objects.create_user(
