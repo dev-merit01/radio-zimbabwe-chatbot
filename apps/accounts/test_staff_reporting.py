@@ -53,6 +53,7 @@ class DirectorReportingTests(TestCase):
         values = dict(
             station=self.show.station,
             chart_show=self.show,
+            submitted_code=changes.get("chart_show", self.show).code,
             user=self.listener,
             ai_status="approved",
             artist_raw="Test",
@@ -69,6 +70,7 @@ class DirectorReportingTests(TestCase):
             provider="sms",
             sender=self.listener.user_ref,
             text="private message",
+            submitted_code=self.show.code,
         )
         linked = InboundEvent.objects.create(**common, message_id="1", state="done")
         self.vote(receipt=linked)
@@ -103,7 +105,7 @@ class DirectorReportingTests(TestCase):
                 page.context["counted"],
                 page.context["needs_review"],
             ),
-            (7, 1, 3),
+            (6, 1, 3),
         )
         self.assertEqual(page.context["feed"].paginator.count, 7)
         self.assertContains(page, "Held for routing")
@@ -119,6 +121,18 @@ class DirectorReportingTests(TestCase):
         self.show.eligibility_enforced = True
         self.show.save()
         self.assertEqual(self.client.get(url).context["counted"], 0)
+
+    def test_missing_code_and_later_assignment_never_inflate_received(self):
+        common = dict(station=self.show.station, provider="bird", sender="listener", message_id="held")
+        UnassignedVote.objects.create(**common, received_at=timezone.now(), state="assigned")
+        event = InboundEvent.objects.create(**common, chart_show=self.show, submitted_code=self.show.code)
+        self.vote(receipt=event, ai_status="review")
+        self.vote(submitted_code="", ai_status="review")
+        self.vote(ai_status="review")
+        for scope in ({"show": self.show.pk}, {"station": self.show.station}, {}):
+            page = self.client.get(self.home, scope)
+            self.assertEqual(page.context["received"], 1)
+            self.assertEqual(sum(row[1] for row in page.context["trend"]), 1)
 
     def test_station_artwork_in_directory_and_selected_station(self):
         for slug, filename in (
@@ -201,7 +215,7 @@ class DirectorReportingTests(TestCase):
         self.vote(vote_date=timezone.localdate() - timedelta(days=2))
         self.vote(station=self.other.station, chart_show=self.other)
         SuspectedSpamVote.objects.create(station=self.show.station, chart_show=self.show,
-                                         provider="sms", message_id="held", received_at=timezone.now())
+                                         submitted_code=self.show.code, provider="sms", message_id="held", received_at=timezone.now())
         for status in ("pending", "unidentified"):
             CleanedSong.objects.create(station=self.show.station, artist="Artist", title=status,
                                        canonical_name=f"Artist - {status}", status=status)

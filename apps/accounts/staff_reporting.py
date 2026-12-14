@@ -10,6 +10,7 @@ from django.core.paginator import Paginator
 from django.db.models import (
     Case,
     Count,
+    Exists,
     F,
     IntegerField,
     Max,
@@ -85,6 +86,25 @@ def counted_votes(raw):
         )
     )
     return raw.filter(pk__in=eligible.filter(position=1).order_by().values("pk"))
+
+
+def coded_submission(model):
+    """Use the code recorded by the router at receipt time, even if the show is renamed."""
+    if model is UnassignedVote:
+        return Q(pk__isnull=True)
+    coded = ~Q(submitted_code="") & Q(chart_show_id__isnull=False)
+    if model is SuspectedSpamVote:
+        return coded
+    # Manual assignment copies the chosen show's code into the event. The
+    # original held message identifies those retrospective assignments.
+    prefix = "receipt__" if model is RawVote else ""
+    original = UnassignedVote.objects.filter(
+        station=OuterRef("station"), provider=OuterRef(prefix + "provider"),
+        message_id=OuterRef(prefix + "message_id"),
+    )
+    if model is RawVote:
+        coded |= Q(receipt__submitted_code__gt="", receipt__chart_show_id=F("chart_show_id"))
+    return coded & ~Exists(original)
 
 
 def report_sources(show_ids, first, last, unrouted_stations):
@@ -250,12 +270,15 @@ def studio_vote_summary(show, last, period):
     sources, counted = report_sources(show_ids, first, last, [show.station] if station_view else [])
     daily = Counter()
     for rows, _, _ in sources:
+        if rows.model is UnassignedVote:
+            continue
+        rows = rows.filter(coded_submission(rows.model))
         day = F("vote_date") if rows.model is RawVote else TruncDate("moment", tzinfo=HARARE)
         for item in rows.values(day=day).annotate(n=Count("pk")):
             daily[item["day"]] += item["n"]
     return {
         "received": sum(daily.values()), "verified_votes": counted.count(),
-        "listeners": sources[0][0].values("user_id").distinct().count(),
+        "listeners": sources[0][0].filter(coded_submission(RawVote)).values("user_id").distinct().count(),
         "timeline": [{"date": str(first + timedelta(days=i)), "count": daily[first + timedelta(days=i)]}
                      for i in range((last - first).days + 1)],
     }
@@ -276,7 +299,6 @@ def dashboard_context(request, scope, tab, can_view_feed):
     sources, counted = report_sources(
         [s.pk for s in selected], first, now.date(), unrouted_stations
     )
-    unrouted = Counter()
     totals, trend, recent = Counter(), Counter(), {}
     review = 0
     for qs, show_field, pending in sources:
@@ -291,18 +313,18 @@ def dashboard_context(request, scope, tab, can_view_feed):
             qs.annotate(bucket=bucket)
             .values(show_field, "station", "bucket")
             .annotate(
-                n=Count("pk"),
-                latest=Max("moment"),
+                n=Count("pk", filter=coded_submission(qs.model)),
+                latest=Max("moment", filter=coded_submission(qs.model)),
                 pending=Count("pk", filter=pending),
             )
         )
         for group in groups:
             key, bucket_time = group[show_field], group["bucket"]
-            totals[key] += group["n"]
-            if key is None:
-                unrouted[group["station"]] += group["n"]
-            recent[key] = max(group["latest"], recent.get(key, group["latest"]))
             review += group["pending"]
+            if not group["n"]:
+                continue
+            totals[key] += group["n"]
+            recent[key] = max(group["latest"], recent.get(key, group["latest"]))
             index = (
                 (bucket_time - first).days
                 if period == "week"
@@ -329,7 +351,7 @@ def dashboard_context(request, scope, tab, can_view_feed):
         item.logo_fallback = local_station_logo(item.pk)
         item.logo = item.logo_url or item.logo_fallback
         item.programmes = programmes
-        item.received = unrouted[item.pk] + sum(s.received for s in programmes)
+        item.received = sum(s.received for s in programmes)
         directory.append(item)
     directory.sort(key=lambda item: -item.received)
     if tab == "incoming" or request.GET.get("counted") == "1":
@@ -353,7 +375,6 @@ def dashboard_context(request, scope, tab, can_view_feed):
         counted=counted.count(),
         needs_review=review,
         open_shows=sum(s.voting_open for s in selected),
-        unrouted_count=sum(unrouted.values()),
         trend=[
             (label, trend[i], round(100 * trend[i] / trend_max))
             for i, label in enumerate(labels)

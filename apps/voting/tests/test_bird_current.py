@@ -62,7 +62,8 @@ class BirdCurrentTests(TestCase):
         self.assertFalse(OutboundMessage.objects.exists())
         admin = get_user_model().objects.create_superuser('bird-admin', password='test-only')
         self.client.force_login(admin)
-        self.assertEqual(self.client.get('/api/workspace/overview').json()['received'], 1)
+        # Legacy code-free intake is excluded from the coded submissions metric.
+        self.assertEqual(self.client.get('/api/workspace/overview').json()['received'], 0)
         review_song('radio_zimbabwe', admin, CleanedSong.objects.get().pk, 'verified')
         self.assertEqual(self.client.get('/api/chart/today').json()['top100'][0]['count'], 1)
 

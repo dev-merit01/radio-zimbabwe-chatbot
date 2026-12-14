@@ -106,7 +106,8 @@ class AirVoteTests(TestCase):
         self.assertEqual(InboundEvent.objects.count(), 1)
         self.assertTrue(run_one(InboundEvent))
         self.assertEqual(OutboundMessage.objects.count(), 0)
-        self.assertEqual(self.client.get('/api/workspace/overview').json()['received'], 1)
+        # Legacy code-free intake is excluded from the coded submissions metric.
+        self.assertEqual(self.client.get('/api/workspace/overview').json()['received'], 0)
         self.assertTrue(run_one(VoteJob))
         song = CleanedSong.objects.get()
         self.assertEqual(self.client.get('/api/workspace/overview').json()['verified_votes'], 0)
@@ -151,7 +152,8 @@ class AirVoteTests(TestCase):
                 self.assertTrue(run_one(VoteJob))
         self.assertEqual(self.client.get('/api/workspace/overview').json()['received'], 0)
         self.client.post('/accounts/switch-station/', {'station': 'national_fm'})
-        self.assertEqual(self.client.get('/api/workspace/overview').json()['received'], 3)
+        # Legacy code-free intake is excluded from the coded submissions metric.
+        self.assertEqual(self.client.get('/api/workspace/overview').json()['received'], 0)
         song = CleanedSong.objects.get(station='national_fm')
         review_song('national_fm', self.admin, song.pk, 'verified')
         self.assertEqual(self.client.get('/api/chart/today').json()['top100'][0]['count'], 3)

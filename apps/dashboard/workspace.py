@@ -119,6 +119,7 @@ def overview(request):
             **({"verified_score": score_for_votes(summary["verified_votes"], multiplier),
                 "vote_multiplier": multiplier} if request.user.is_superuser else {}),
         })
+    from apps.accounts.staff_reporting import coded_submission
     if show.kind != "legacy":
         if show.kind == "year_end":
             campaign_start, _ = campaign_local_dates(show)
@@ -128,7 +129,7 @@ def overview(request):
             start = chart_day - timedelta(days=6)
         votes = RawVote.objects.filter(
             station=station, chart_show=show, vote_date__range=(start, today)
-        )
+        ).filter(coded_submission(RawVote))
         totals = counts_for_show(show, start, today)
         daily = dict(
             votes.values("vote_date").annotate(n=Count("id"))
@@ -162,7 +163,7 @@ def overview(request):
     start, _ = week_dates(today)
     votes = RawVote.objects.filter(
         station=station, vote_date__gte=start, vote_date__lte=today
-    )
+    ).filter(coded_submission(RawVote))
     accepted = CleanedSongTally.objects.filter(
         station=station,
         cleaned_song__status="verified",
