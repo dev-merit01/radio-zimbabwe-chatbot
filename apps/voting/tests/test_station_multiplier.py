@@ -76,6 +76,25 @@ class StationMultiplierTests(TestCase):
         self.assertEqual(exported.status_code, 200)
         self.assertIn("Weighted score (x3)", export_headers(exported))
 
+    def test_edition_bonus_freezes_current_count(self):
+        from django.core.management import call_command
+        from apps.voting.models import EditionScoreAdjustment
+        ChartShow.objects.filter(station="national_fm", kind="year_end").update(is_enabled=False)
+        self.show.kind = "year_end"
+        self.show.chart_size = 50
+        self.show.save()
+        song = self.approve_vote()
+        options = dict(station=["national_fm"], title=song.title, artist=song.artist,
+                       factor=3, date=timezone.localdate(), apply=True)
+        call_command("apply_edition_bonus", **options)
+        call_command("apply_edition_bonus", **options)
+        self.assertEqual(EditionScoreAdjustment.objects.get().bonus_points, 2)
+        VotingService("whatsapp", "second-listener", "national_fm").handle_incoming_text(
+            "Sample Artist - Clear Song", chart_show=self.show, submitted_code="NTEST")
+        run_one(VoteJob)
+        result = self.client.get("/api/chart/today", {"show_id": self.show.id}).json()
+        self.assertEqual((result["total_votes"], result["total_score"]), (2, 4))
+
     def test_multiplier_restricted_to_superadmin_and_selected_station(self):
         reader = get_user_model().objects.create_user(
             username="weighted-reader", password="Testing-Reader-874!"

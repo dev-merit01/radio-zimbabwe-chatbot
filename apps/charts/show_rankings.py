@@ -59,7 +59,19 @@ def counts_for_show(show, start, end, *, closed_at=None):
     return dict(result)
 
 
-def ranked_songs(show, start, end, limit=50, *, counts=None):
+def edition_bonuses(show, start, end):
+    from apps.voting.models import EditionScoreAdjustment
+    return dict(EditionScoreAdjustment.objects.filter(
+        chart_show=show, period_start=start, applied_on__lte=end,
+    ).values_list("cleaned_song_id", "bonus_points"))
+
+
+def ranked_songs(show, start, end, limit=50, *, counts=None, bonuses=None, multiplier=None):
+    from apps.charts.multiplier import station_multiplier
+    if bonuses is None:
+        bonuses = edition_bonuses(show, start, end)
+    if multiplier is None:
+        multiplier = station_multiplier(show.station) if bonuses else 1
     if counts is None:
         counts = counts_for_show(show, start, end)
     songs = CleanedSong.objects.filter(
@@ -67,5 +79,5 @@ def ranked_songs(show, start, end, limit=50, *, counts=None):
     )
     return sorted(
         ((song, counts[song.pk]) for song in songs if counts.get(song.pk)),
-        key=lambda row: (-row[1], row[0].canonical_name.casefold(), row[0].pk),
+        key=lambda row: (-(row[1] * multiplier + bonuses.get(row[0].pk, 0)), row[0].canonical_name.casefold(), row[0].pk),
     )[:limit]

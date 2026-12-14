@@ -289,7 +289,7 @@ def staff_workspace(request):
                     "rank": e.rank,
                     "artists": e.artist,
                     "title": e.title,
-                    "count": e.vote_count,
+                    "count": e.vote_count, "bonus_points": e.bonus_points,
                 }
                 for e in edition.entries.order_by("rank")
             ]
@@ -307,9 +307,14 @@ def staff_workspace(request):
             context.update(chart_start=chart["week_start"], chart_end=chart["week_end"])
         if request.GET.get("export"):
             require_privilege(user, "export")
+            fields = ["rank", "artists", "title", "count"]
+            headers = ["Rank", "Artist", "Title", "Votes"]
+            if any(row.get("bonus_points") for row in rows):
+                fields.append("bonus_points")
+                headers.append("One-time bonus points")
             return chart_workbook(
-                ("Rank", "Artist", "Title", "Votes"),
-                ((r["rank"], r["artists"], r["title"], r["count"]) for r in rows),
+                headers,
+                ([r.get(field, 0) for field in fields] for r in rows),
             )
         context["rows"] = rows
     if "edition" in context:
