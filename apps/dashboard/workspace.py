@@ -16,7 +16,7 @@ from apps.accounts.staff_policy import access_for, permitted
 from apps.accounts.permissions import request_presenter_show
 from apps.charts.routing import get_selected_show, station_show, station_requires_codes
 from apps.charts.periods import campaign_local_dates
-from apps.charts.show_rankings import counts_for_show
+from apps.charts.show_rankings import counts_for_show, edition_bonuses
 from apps.charts.multiplier import station_multiplier, score_for_votes
 from apps.voting.models import (
     RawVote,
@@ -146,7 +146,8 @@ def overview(request):
             "can_export": not access_for(request.user) or permitted(request.user, "export"),
             "received": votes.count(), "verified_votes": sum(totals.values()),
             **({
-                "verified_score": score_for_votes(sum(totals.values()), multiplier),
+                "verified_score": score_for_votes(sum(totals.values()), multiplier) + sum(
+                    points for pk, points in edition_bonuses(show, start, today).items() if pk in totals),
                 "vote_multiplier": multiplier,
             } if request.user.is_superuser else {}),
             "listeners": votes.values("user_id").distinct().count(),
@@ -556,9 +557,11 @@ def export_chart(request):
     rows = data.get("entries", data.get("top100", []))
 
     multiplier = data.get("chart", data).get("vote_multiplier", 1)
+    has_bonus = any(row.get("bonus_points") for row in rows)
     headers = (
         ["Position", "Title", "Artist", "Verified votes"] +
         (["Weighted score (x" + str(multiplier) + ")"] if multiplier != 1 else []) +
+        (["One-time bonus points"] if has_bonus else []) +
         ["Previous position", "Position change", "Chart status"]
     )
     status_labels = {
@@ -573,6 +576,7 @@ def export_chart(request):
         values.append(
             [row["rank"], row["title"], row["artists"], row["count"]] +
             ([row.get("score", row["count"] * multiplier)] if multiplier != 1 else []) +
+            ([row.get("bonus_points", 0)] if has_bonus else []) +
             [
                 previous, delta,
                 status_labels.get(row.get("movement_status"), "NOT AVAILABLE"),

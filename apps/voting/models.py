@@ -1161,6 +1161,7 @@ class WeeklyChart(models.Model):
         default=20, help_text="20 for regular, 50 for year-end"
     )
     total_votes = models.IntegerField(default=0, help_text="Total votes for this week")
+    bonus_points = models.PositiveIntegerField(default=0)
     # Snapshot of the station multiplier at publication. Historical charts stay x1.
     vote_multiplier = models.PositiveSmallIntegerField(default=1)
     unique_songs = models.IntegerField(default=0, help_text="Unique songs voted for")
@@ -1212,6 +1213,8 @@ class WeeklyChartEntry(models.Model):
 
     # Vote data
     vote_count = models.IntegerField(default=0)
+
+    bonus_points = models.PositiveIntegerField(default=0)
 
     # Movement tracking
     previous_rank = models.IntegerField(
@@ -1438,3 +1441,18 @@ class StationSongBlock(models.Model):
 class BlockedVotingPhone(models.Model):
     fingerprint = models.CharField(max_length=64, primary_key=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class EditionScoreAdjustment(models.Model):
+    chart_show = models.ForeignKey(ChartShow, on_delete=models.PROTECT)
+    cleaned_song = models.ForeignKey(CleanedSong, on_delete=models.PROTECT)
+    period_start = models.DateField()
+    applied_on = models.DateField()
+    baseline_votes = models.PositiveIntegerField()
+    bonus_points = models.PositiveIntegerField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=["chart_show", "cleaned_song", "period_start"],
+            name="unique_edition_song_adjustment",
+        )]

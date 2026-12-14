@@ -187,7 +187,7 @@
       ["Position", "Song", "Votes", ...(showScore ? ["Weighted points"] : []),
         previousLabel, "Movement"],
       rows.map((r) =>
-        `<tr><td class="chart-rank">#${num(r.rank)}</td><td><strong>${esc(r.title)}</strong><br><small>${esc(r.artists)}</small></td><td class="vote-count">${num(r.count)}</td>` +
+        `<tr><td class="chart-rank">#${num(r.rank)}</td><td><strong>${esc(r.title)}</strong><br><small>${esc(r.artists)}</small>${r.bonus_points ? `<br><small>One-time adjustment: +${num(r.bonus_points)} chart points</small>` : ""}</td><td class="vote-count">${num(r.count)}</td>` +
         (showScore ? `<td class="vote-count">${num(r.score ?? r.count)}</td>` : "") +
         '<td class="chart-previous-rank">' +
           (r.previous_rank == null ? '—' : '#' + num(r.previous_rank)) +

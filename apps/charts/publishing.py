@@ -12,7 +12,7 @@ from apps.charts.multiplier import station_multiplier
 from apps.charts.movement import (
     previous_published_chart, published_history_ids, movement_for_rank,
 )
-from apps.charts.show_rankings import counts_for_show, ranked_songs
+from apps.charts.show_rankings import counts_for_show, edition_bonuses, ranked_songs
 from apps.voting.models import (
     CleanedSong, InboundEvent, ReviewAudit, VoteJob, SuspectedSpamVote,
     WeeklyChart, WeeklyChartEntry,
@@ -137,6 +137,9 @@ def _publish(station, start, end, actor, size, chart_date=None, year_end=False, 
                 "This chart show has unprocessed or flagged votes. "
                 "Resolve its review queue before publishing."
             )
+        bonuses = {}
+        total_bonus = 0
+        multiplier = station_multiplier(station)
         if show.kind == "legacy":
             rebuild_tallies(station, date_range=(start, end))
             songs = (
@@ -156,7 +159,9 @@ def _publish(station, start, end, actor, size, chart_date=None, year_end=False, 
             counts = counts_for_show(show, start, end, closed_at=closed_at)
             total_votes = sum(counts.values())
             unique_songs = len(counts)
-            totals = ranked_songs(show, start, end, size, counts=counts)
+            bonuses = edition_bonuses(show, start, end)
+            total_bonus = sum(bonuses.get(pk, 0) for pk in counts)
+            totals = ranked_songs(show, start, end, size, counts=counts, bonuses=bonuses, multiplier=multiplier)
         if not totals and closed_at is None:
             raise ValueError("No verified votes exist for that chart show and period.")
 
@@ -175,7 +180,7 @@ def _publish(station, start, end, actor, size, chart_date=None, year_end=False, 
         chart = WeeklyChart.objects.create(
             station=station, chart_show=show,
             comparison_chart=previous,
-            vote_multiplier=station_multiplier(station),
+            vote_multiplier=multiplier, bonus_points=total_bonus,
             week_start=start, week_end=end,
             chart_date=chart_date, is_year_end=year_end,
             year=year, week_number=week,
@@ -208,7 +213,7 @@ def _publish(station, start, end, actor, size, chart_date=None, year_end=False, 
                     chart=chart, rank=rank, cleaned_song=song,
                     title=song.title, artist=song.artist,
                     canonical_name=song.canonical_name,
-                    vote_count=count,
+                    vote_count=count, bonus_points=bonuses.get(song.pk, 0),
                     previous_rank=old.rank if old else None,
                     movement_status=movement["movement_status"],
                     weeks_on_chart=old.weeks_on_chart + 1 if old else 1,

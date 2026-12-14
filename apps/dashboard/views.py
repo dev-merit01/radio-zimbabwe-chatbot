@@ -12,7 +12,7 @@ from apps.charts.routing import get_selected_show
 from apps.charts.periods import campaign_local_dates
 from apps.accounts.staff_policy import access_for, permitted
 from apps.accounts.permissions import request_presenter_show
-from apps.charts.show_rankings import counts_for_show, ranked_songs
+from apps.charts.show_rankings import counts_for_show, edition_bonuses, ranked_songs
 from apps.charts.multiplier import station_multiplier, score_for_votes
 from apps.charts.movement import (
     previous_published_chart, published_history_ids,
@@ -76,7 +76,8 @@ def chart_today_for_show(show, limit, user=None):
     )
     limit = max(1, min(limit, 100))
     totals = counts_for_show(show, start, end)
-    ranked = ranked_songs(show, start, end, limit, counts=totals)
+    bonuses = edition_bonuses(show, start, end)
+    ranked = ranked_songs(show, start, end, limit, counts=totals, bonuses=bonuses, multiplier=multiplier)
     historical_ids = published_history_ids(
         show, start, annual=(kind == "year_end"),
         song_ids=[song.pk for song, _ in ranked],
@@ -94,7 +95,8 @@ def chart_today_for_show(show, limit, user=None):
             "display_name": f"{music_name(song.artist)} - {music_name(song.title)}",
             "album": song.album or "", "image_url": song.image_url or "",
             "spotify_track_id": song.spotify_track_id or "",
-            "count": count, "score": score_for_votes(count, multiplier),
+            "count": count, "bonus_points": bonuses.get(song.pk, 0),
+            "score": score_for_votes(count, multiplier) + bonuses.get(song.pk, 0),
             **movement, "is_verified": True,
         })
     return JsonResponse(limit_scoring_details({
@@ -102,7 +104,7 @@ def chart_today_for_show(show, limit, user=None):
         "week_number": end.isocalendar()[1], "year": end.year,
         "updated_at": timezone.now().isoformat(),
         "total_songs": len(data), "total_votes": sum(totals.values()),
-        "total_score": score_for_votes(sum(totals.values()), multiplier),
+        "total_score": score_for_votes(sum(totals.values()), multiplier) + sum(bonuses.get(pk, 0) for pk in totals),
         "vote_multiplier": multiplier,
         "chart_type": kind, "chart_show": show.name, "chart_show_id": show.pk,
         "comparison": comparison_metadata(previous, annual=(kind == "year_end")),
@@ -264,7 +266,7 @@ def chart_archives(request):
                 "chart_show_id": chart.chart_show_id,
                 "chart_show": chart.chart_show.name if chart.chart_show else "",
                 "total_votes": chart.total_votes,
-                "total_score": score_for_votes(chart.total_votes, chart.vote_multiplier),
+                "total_score": score_for_votes(chart.total_votes, chart.vote_multiplier) + chart.bonus_points,
                 "vote_multiplier": chart.vote_multiplier,
                 "unique_songs": chart.unique_songs,
                 "finalized_at": chart.finalized_at.isoformat()
@@ -343,7 +345,8 @@ def chart_detail(request, chart_id):
                 "image_url": entry.image_url,
                 "spotify_track_id": entry.spotify_track_id,
                 "count": entry.vote_count,
-                "score": score_for_votes(entry.vote_count, chart.vote_multiplier),
+                "bonus_points": entry.bonus_points,
+                "score": score_for_votes(entry.vote_count, chart.vote_multiplier) + entry.bonus_points,
                 **movement,
                 "weeks_on_chart": entry.weeks_on_chart,
                 "peak_rank": entry.peak_rank,
@@ -362,7 +365,7 @@ def chart_detail(request, chart_id):
                 "chart_date": str(chart.chart_date) if chart.chart_date else None,
                 "chart_size": chart.chart_size,
                 "total_votes": chart.total_votes,
-                "total_score": score_for_votes(chart.total_votes, chart.vote_multiplier),
+                "total_score": score_for_votes(chart.total_votes, chart.vote_multiplier) + chart.bonus_points,
                 "vote_multiplier": chart.vote_multiplier,
                 "comparison": comparison_metadata(previous, annual=chart.is_year_end),
                 "chart_show_id": chart.chart_show_id,
