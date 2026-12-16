@@ -339,3 +339,14 @@ chart-depth input {width:7rem}
 .import-preview dd {margin:0;font-weight:650;font-variant-numeric:tabular-nums}
 .import-preview fieldset {display:grid;gap:.6rem;min-width:0}
 @media(max-width:700px){chart-depth {width:100%;align-items:stretch} chart-depth label {flex:1 1 8rem} chart-depth input {width:100%}}
+
+.pending-song-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
+  column-gap: 1.5rem;
+}
+.pending-song-grid > .workspace-record { align-content: start; }
+.admin-pending-songs { padding-inline: 1rem; }
+.admin-pending-songs .workspace-record { display: grid; gap: .5rem; min-width: 0; overflow-wrap: anywhere; }
+.admin-pending-songs :is(h3,p) { margin: 0; }
+.admin-pending-songs .row-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
