@@ -170,10 +170,4 @@ html[data-theme="dark"] .report-shell { --accent: #86bcff; --tint: #233d59; --ti
 }
 
 .review-queue { grid-template-columns: minmax(0, 1fr); }
-.pending-song-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
-  column-gap: 1.5rem;
-}
-.pending-song-grid > .workspace-record { align-content: start; }
 .pending-song-grid > .report-empty { grid-column: 1 / -1; }

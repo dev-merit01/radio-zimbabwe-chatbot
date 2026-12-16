@@ -119,6 +119,15 @@
     : "";
   const btn = (label, action, id = "") =>
     `<button class="button secondary" data-action="${action}" data-id="${esc(id)}">${esc(label)}</button>`;
+  function pendingSongCard(song, canReview) {
+    const actions = canReview ? '<div class="row-actions">' +
+      btn("Verify song", "verified", song.id) + btn("Merge song", "merge", song.id) +
+      btn("Reject song", "rejected", song.id) + btn("Edit song", "edit", song.id) + '</div>' : "";
+    return `<article class="workspace-record"><h3>${esc(song.title)}</h3>
+      <p>${esc(song.artist)} · Catalogue year ${esc(song.catalogue_year)}</p>
+      <small>Song ID: ${esc(song.id)} · Pending${canReview ? " · All-time mapped votes: " + num(song.votes) : ""}</small>
+      ${actions}</article>`;
+  }
   const table = (headers, rows, mobileCards = false) =>
     `<div class="table-wrap${mobileCards ? " table-wrap--cards" : ""}"><table><thead><tr>${headers.map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
   const empty =
@@ -328,7 +337,8 @@
         const d = await read(
           `workspace/${incoming ? "incoming" : "songs"}?status=${page === "review" ? "pending" : "all"}&page=${pagination}&q=${encodeURIComponent(query)}${page === "catalogue" ? "&years=1&year=" + encodeURIComponent(catalogueYear) : ""}${incoming ? "&show_id=" + selectedShowId : ""}`,
         );
-        let rows = d.items.map((r) =>
+        const cardLayout = stationAdmin && page === "review";
+        const rows = cardLayout ? d.items.map(song => pendingSongCard(song, permissions.can_review)) : d.items.map((r) =>
           incoming
             ? `<tr><td>${esc(r.text)}</td><td><strong>${esc(r.source_label || r.source || r.channel)}</strong></td><td>${esc(r.listener)}</td><td>${esc(new Date(r.received_at).toLocaleString())}</td>${permissions.can_review ? '<td><div class="row-actions vote-actions">' + btn("Edit", "vote-edit", r.id) + btn("Verify", "vote-verify", r.id) + btn("Reject", "vote-reject", r.id) + btn("Merge", "vote-merge", r.id) + '</div></td>' : ""}</tr>`
             : `<tr><td><strong>${esc(r.title)}</strong><br>${esc(r.artist)}<br><small>Song ID: ${r.id} · Catalogue year ${esc(r.catalogue_year)}</small></td>${permissions.can_review ? `<td>${num(r.votes)}</td>` : ''}<td>${esc(r.status)}</td>${permissions.can_review ? `<td><div class="row-actions">${btn("Edit", "edit", r.id) + (r.status === "verified" ? "" : btn("Verify", "verified", r.id)) + btn("Reject", "rejected", r.id) + btn("Merge", "merge", r.id)}</div></td>` : ''}</tr>`,
@@ -343,7 +353,7 @@
             ? '<p class="hint">AirVote automatically rechecks pending songs every 10 minutes.</p>' : "") +
           search() +
             (page === "catalogue" ? `<label class="toolbar">Catalogue year <select id="catalogue-year"><option value="">All years</option>${d.years.map(year => `<option ${String(year) === catalogueYear ? "selected" : ""}>${esc(year)}</option>`).join("")}</select></label>` : "") +
-            (rows.length
+            (cardLayout && rows.length ? `<div class="pending-song-grid admin-pending-songs">${rows.join("")}</div>` : rows.length
               ? table(
                   incoming
                     ? ["Vote", "Source", "Listener", "Received", ...(permissions.can_review ? ["Actions"] : [])]
