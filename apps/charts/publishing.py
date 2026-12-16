@@ -12,7 +12,7 @@ from apps.charts.multiplier import station_multiplier
 from apps.charts.movement import (
     previous_published_chart, published_history_ids, movement_for_rank,
 )
-from apps.charts.show_rankings import counts_for_show, edition_bonuses, ranked_songs
+from apps.charts.show_rankings import ranked_songs, show_totals
 from apps.voting.models import (
     CleanedSong, InboundEvent, ReviewAudit, VoteJob, SuspectedSpamVote,
     WeeklyChart, WeeklyChartEntry,
@@ -156,10 +156,9 @@ def _publish(station, start, end, actor, size, chart_date=None, year_end=False, 
             unique_songs = songs.count()
             totals = [(song, song.n) for song in songs[:size]]
         else:
-            counts = counts_for_show(show, start, end, closed_at=closed_at)
+            counts, bonuses = show_totals(show, start, end, closed_at=closed_at)
             total_votes = sum(counts.values())
             unique_songs = len(counts)
-            bonuses = edition_bonuses(show, start, end)
             total_bonus = sum(bonuses.get(pk, 0) for pk in counts)
             totals = ranked_songs(show, start, end, size, counts=counts, bonuses=bonuses, multiplier=multiplier)
         if not totals and closed_at is None:

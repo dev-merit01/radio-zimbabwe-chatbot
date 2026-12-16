@@ -270,3 +270,30 @@ class RecordingReconciliationTests(TestCase):
         reconcile_recordings(station)
         ids = set(verified_songs(station).values_list("pk", flat=True))
         self.assertTrue(all(song.pk in ids for song in songs))
+
+    def test_chart_combines_identical_labels_before_cutoff_and_listener_limit(self):
+        from apps.charts.show_rankings import ranked_songs
+
+        show = ChartShow.objects.create(station=STATION, name="Top 40")
+        day = timezone.localdate()
+        songs = [
+            self.song("Winky D", "Fevha"),
+            self.song("WINKY   D", "FEVHA"),
+            self.song("Winky D", "Fevha (Live)"),
+            self.song("Another Artist", "Fevha"),
+        ]
+        for i, index in enumerate([0, 1, 1, 2, 3]):
+            key = f"submission-{i}"
+            VotingService("telegram", f"listener-{i}", STATION).handle_incoming_text(songs[index].title, chart_show=show)
+            ballot = RawVote.objects.latest("pk")
+            if i == 1:
+                ballot.user = RawVote.objects.order_by("pk").first().user
+            ballot.match_key = key
+            ballot.ai_status = "approved"
+            ballot.save()
+            MatchKeyMapping.objects.create(station=STATION, cleaned_song=songs[index], match_key=key)
+        self.assertEqual(counts_for_show(show, day, day), {songs[0].pk: 2, songs[2].pk: 1, songs[3].pk: 1})
+        self.assertEqual(ranked_songs(show, day, day, 1), [(songs[0], 2)])
+        with override_settings(ALLOW_REPEAT_SONG=True):
+            self.assertEqual(ranked_songs(show, day, day, 1), [(songs[0], 3)])
+        self.assertEqual(RawVote.objects.count(), 5)

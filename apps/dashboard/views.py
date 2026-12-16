@@ -12,7 +12,7 @@ from apps.charts.routing import get_selected_show
 from apps.charts.periods import campaign_local_dates
 from apps.accounts.staff_policy import access_for, permitted
 from apps.accounts.permissions import request_presenter_show
-from apps.charts.show_rankings import counts_for_show, edition_bonuses, ranked_songs
+from apps.charts.show_rankings import ranked_songs, show_totals
 from apps.charts.multiplier import station_multiplier, score_for_votes
 from apps.charts.movement import (
     previous_published_chart, published_history_ids,
@@ -80,8 +80,7 @@ def chart_today_for_show(show, limit, user=None):
         if previous else {}
     )
     limit = max(1, min(limit, 100))
-    totals = counts_for_show(show, start, end)
-    bonuses = edition_bonuses(show, start, end)
+    totals, bonuses = show_totals(show, start, end)
     ranked = ranked_songs(show, start, end, limit, counts=totals, bonuses=bonuses, multiplier=multiplier)
     historical_ids = published_history_ids(
         show, start, annual=(kind == "year_end"),

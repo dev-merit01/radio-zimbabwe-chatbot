@@ -1,21 +1,49 @@
 """Show-specific counts from individually approved votes, not station-wide tallies."""
-from collections import Counter
+from collections import Counter, defaultdict
 
-from django.db.models import Count, OuterRef, Q, Subquery
+from django.db.models import Case, Count, F, OuterRef, Value, When, Q, Subquery
 
 from apps.voting.edition_policy import eligible_votes
+from apps.voting.presentation import music_name
 from apps.voting.shared_catalogue import catalogue_stations
 from apps.voting.models import (
     CleanedSong, MatchKeyMapping, RawVote,
 )
 
 
+def recording_aliases(show, votes, bonuses):
+    """Only collapse matching artist and title labels among eligible songs."""
+    songs = CleanedSong.objects.filter(pk__in=votes.order_by().values("song_id"))
+    groups = defaultdict(list)
+    for pk, station, artist, title in songs.order_by("pk").values_list("pk", "station", "artist", "title"):
+        key = music_name(artist), music_name(title)
+        if all(key):
+            groups[key].append((pk, station))
+    aliases = {}
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        # Keep an adjusted recording stable, then prefer the local catalogue.
+        target, _ = min(members, key=lambda item: (
+            item[0] not in bonuses, item[1] != show.station, item[0]
+        ))
+        for pk, _ in members:
+            if pk != target:
+                aliases[pk] = target
+    return aliases
+
+
 def counts_for_show(show, start, end, *, closed_at=None):
+    return show_totals(show, start, end, closed_at=closed_at)[0]
+
+
+def show_totals(show, start, end, *, closed_at=None):
     """Verified song totals, deduplicated per listener/day/song within a show.
 
     Match keys remain station-level so the same OpenAI-reviewed aliases work
     across programmes, but only RawVote rows linked to this show are counted.
     """
+    bonuses = edition_bonuses(show, start, end)
     if show.kind == "legacy":
         from django.db.models import Sum
         from apps.voting.models import CleanedSongTally
@@ -26,7 +54,7 @@ def counts_for_show(show, start, end, *, closed_at=None):
                 cleaned_song__status="verified",
             ).values("cleaned_song_id").annotate(n=Sum("count"))
             .values_list("cleaned_song_id", "n")
-        )
+        ), bonuses
     mapping = MatchKeyMapping.objects.filter(
         station=show.station, match_key=OuterRef("match_key"),
         cleaned_song__station__in=catalogue_stations(show.station),
@@ -44,19 +72,32 @@ def counts_for_show(show, start, end, *, closed_at=None):
         )
     votes = votes.filter(song_id__isnull=False)
     votes = eligible_votes(votes, OuterRef("song_id"))
+    # Apply blocks and candidate lists to original IDs, then count distinct
+    # listeners across all IDs for the recording before imposing chart size.
+    aliases = recording_aliases(show, votes, bonuses)
+    recording = F("song_id")
+    if aliases:
+        recording = Case(
+            *(When(song_id=pk, then=Value(target)) for pk, target in aliases.items()),
+            default=F("song_id"), output_field=CleanedSong._meta.pk,
+        )
+        for pk, target in aliases.items():
+            if pk in bonuses:
+                bonuses[target] = bonuses.get(target, 0) + bonuses.pop(pk)
+    votes = votes.annotate(recording_id=recording)
     from apps.voting.station_vote_policy import voting_rules_for_station
     if voting_rules_for_station(show.station)["allow_repeat_song"]:
-        rows = votes.order_by().values("song_id").annotate(n=Count("id"))
+        rows = votes.order_by().values("recording_id").annotate(n=Count("id"))
     else:
         # A typo can arrive before the first AI job completes. Defend against
         # equivalent aliases from the same voter counting twice in one day.
-        rows = votes.order_by().values("song_id", "vote_date").annotate(
+        rows = votes.order_by().values("recording_id", "vote_date").annotate(
             n=Count("user_id", distinct=True)
         )
     result = Counter()
     for row in rows.iterator(chunk_size=500):
-        result[row["song_id"]] += row["n"]
-    return dict(result)
+        result[row["recording_id"]] += row["n"]
+    return dict(result), bonuses
 
 
 def edition_bonuses(show, start, end):
@@ -68,12 +109,14 @@ def edition_bonuses(show, start, end):
 
 def ranked_songs(show, start, end, limit=50, *, counts=None, bonuses=None, multiplier=None):
     from apps.charts.multiplier import station_multiplier
+    if counts is None:
+        counts, adjusted = show_totals(show, start, end)
+        if bonuses is None:
+            bonuses = adjusted
     if bonuses is None:
         bonuses = edition_bonuses(show, start, end)
     if multiplier is None:
         multiplier = station_multiplier(show.station) if bonuses else 1
-    if counts is None:
-        counts = counts_for_show(show, start, end)
     songs = CleanedSong.objects.filter(
         pk__in=counts.keys(), station__in=catalogue_stations(show.station), status="verified"
     )
