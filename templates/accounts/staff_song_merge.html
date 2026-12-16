@@ -7,7 +7,6 @@
     <button class="button secondary">Find verified songs</button>
     <a href="{% querystring merge_song=None merge_q=None %}">Cancel merge</a>
   </form>
-  {% if request.GET.merge_q %}
     {% for target in merge_targets %}
       <form method="post" class="station-row merge-target">
         {% csrf_token %}
@@ -17,6 +16,5 @@
         <div><strong>{{ target.title }}</strong><small>{{ target.artist }}</small></div>
         <button class="button secondary" name="decision" value="merge">Merge into this song</button>
       </form>
-    {% empty %}<p>No verified songs at this station match that search.</p>{% endfor %}
-  {% endif %}
+    {% empty %}<p>{% if request.GET.merge_q %}No verified songs at this station match that search.{% else %}Search for a verified song to merge into.{% endif %}</p>{% endfor %}
 </section>

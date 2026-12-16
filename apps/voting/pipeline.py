@@ -695,8 +695,8 @@ def review_song(
                 artist__iexact=song.artist, title__iexact=song.title,
             )
             existing = copies.filter(station=station).first() if station_only else copies.order_by("pk").first()
-            if station_only and not existing and copies.exists():
-                raise ValueError("Another station has a verified copy. Ask an administrator to merge the songs.")
+            # A manager may verify the local recording independently. The shared
+            # directory already prefers each station’s own ID for duplicate credits.
             if existing:
                 action, target_id = "merge", existing.pk
         from .models import LearnedAlias
