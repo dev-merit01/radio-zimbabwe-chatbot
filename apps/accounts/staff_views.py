@@ -407,13 +407,15 @@ def section_records(request, scope, tab):
         source = get_object_or_404(sources, pk=song_review_id(request.GET["merge_song"]))
         result["merge_source"] = source
         search = request.GET.get("merge_q", "").strip()[:100]
+        from apps.voting.models import StationRecordingRedirect
+        targets = CleanedSong.objects.filter(station=station, status="verified").exclude(
+            pk__in=StationRecordingRedirect.objects.filter(station=station).values("source_id")
+        ).exclude(pk=source.pk)
         if search:
-            from apps.voting.models import StationRecordingRedirect
-            result["merge_targets"] = CleanedSong.objects.exclude(
-                pk__in=StationRecordingRedirect.objects.filter(station=station).values("source_id")
-            ).filter(
-                station=station, status="verified", canonical_name__icontains=search,
-            ).exclude(pk=source.pk).order_by("artist", "title", "pk")[:20]
+            targets = targets.filter(canonical_name__icontains=search)
+        else:
+            targets = targets.filter(Q(artist__iexact=source.artist) | Q(title__iexact=source.title))
+        result["merge_targets"] = targets.order_by("artist", "title", "pk")[:20]
     return result
 
 
@@ -451,8 +453,9 @@ def staff_song_review(request, *, pending_only):
         if decision in {"verified", "merge"}:
             message += f" Votes approved: {resolved}."
         messages.success(request, message)
-        if decision == "merge":
+        if decision == "merge" or (decision == "edit" and "edit_song" in request.GET):
             query = request.GET.copy()
+            query.pop("edit_song", None)
             query.pop("merge_song", None)
             query.pop("merge_q", None)
             return redirect(reverse("accounts:staff_home", query=query))

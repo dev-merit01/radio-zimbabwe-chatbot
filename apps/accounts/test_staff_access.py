@@ -461,6 +461,21 @@ class StaffAccessTests(TestCase):
         self.assertEqual(ReviewAudit.objects.filter(actor=manager, action="verified").count(), 1)
         self.assertEqual(self.client.get(url).context["queue_count"], 0)
 
+    def test_manager_verifies_local_song_also_verified_at_sister_station(self):
+        from apps.voting.shared_catalogue import verified_songs
+
+        credit = {"artist": "Test Artist", "title": "Same Track", "canonical_name": "Test Artist - Same Track"}
+        local = CleanedSong.objects.create(station=self.station.pk, **credit)
+        peer = CleanedSong.objects.create(station=self.other.station, status="verified", **credit)
+        manager = self.create("manager")
+        url = self.home + "?tab=review"
+        response = self.client.post(url, {"action": "song_review", "song": local.pk, "decision": "verified"}, follow=True)
+        self.assertContains(response, "Song verified.")
+        self.assertEqual(response.context["queue_count"], 0)
+        self.assertEqual(verified_songs(self.station.pk).get(**credit), local)
+        self.assertEqual(verified_songs(self.other.station).get(**credit), peer)
+        self.assertTrue(ReviewAudit.objects.filter(actor=manager, station=self.station.pk, action="verified").exists())
+
     def test_manager_song_edits_rejections_and_merges_are_station_scoped(self):
         def song(station, title, status="pending"):
             return CleanedSong.objects.create(
