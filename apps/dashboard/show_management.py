@@ -384,13 +384,26 @@ def unassigned_list(request):
     else:
         rows = rows[:100]
     controls = sender_controls(request.user, rows)
+    suggestions = {}
+    if station == "radio_zimbabwe" and request.GET.get("suggest") == "1":
+        from apps.voting.held_recovery import assess, catalogue_index, target_show
+        try:
+            show = target_show()
+        except ChartShow.DoesNotExist:
+            show = None
+        if show:
+            index = catalogue_index()
+            for row in rows:
+                _, suggestion = assess(row, show, index)
+                if suggestion:
+                    suggestions[row.pk] = {**suggestion, "show_id": show.pk}
     return JsonResponse({**meta, "items": [
         {"id": x.pk, "text": x.text, "reason": x.reason, "sender_action": controls.get(x.pk),
          "listener": "••••" + x.sender[-4:],
          "code": x.submitted_code,
          "intended_show_id": x.intended_show_id,
          "intended_show": x.intended_show.name if x.intended_show_id else None,
-         "vote_text": x.vote_text,
+         "vote_text": x.vote_text, "suggestion": suggestions.get(x.pk),
          "received_at": x.received_at.isoformat()} for x in rows
     ]})
 
@@ -624,3 +637,42 @@ def resolve_flagged_vote(station, record_id, action, actor):
 def get_station_multiplier(request):
     from apps.charts.multiplier import station_multiplier
     return JsonResponse({"vote_multiplier": station_multiplier(get_active_station(request))})
+
+
+@require_POST
+@api_access("admin", station_admin_right="review")
+def recover_held_batch(request):
+    """Scan a stable receipt range in small batches without changing ambiguous votes."""
+    from collections import Counter
+    from django.db.models import Max, Q
+    from apps.voting.held_recovery import STATION, assess, catalogue_index, recover, target_show
+
+    if get_active_station(request) != STATION or not request.user.is_superuser:
+        return JsonResponse({"error": "Radio Zimbabwe administrator access required."}, status=403)
+    data = json.loads(request.body)
+    apply = data.get("apply", False)
+    if type(apply) is not bool:
+        raise ValueError("Invalid recovery mode.")
+    rows = UnassignedVote.objects.filter(station=STATION, state="pending")
+    end = data.get("through_id")
+    if end is None and not apply:
+        end = rows.aggregate(last=Max("pk"))["last"] or 0
+    if type(end) is not int or end < 0:
+        raise ValueError("Preview the held messages first.")
+    rows = rows.filter(pk__lte=end)
+    cursor = data.get("cursor")
+    if cursor is not None:
+        if not isinstance(cursor, list) or len(cursor) != 2 or type(cursor[1]) is not int:
+            raise ValueError("Invalid recovery cursor.")
+        moment = datetime.fromisoformat(cursor[0])
+        rows = rows.filter(Q(received_at__gt=moment) | Q(received_at=moment, pk__gt=cursor[1]))
+    page = list(rows.order_by("received_at", "pk")[:41])
+    show, index = target_show(), catalogue_index()
+    counts = Counter()
+    for row in page[:40]:
+        status, _ = assess(row, show, index)
+        if status == "strong_match" and apply:
+            status = recover(row.pk, show, index, request.user)
+        counts[status] += 1
+    return JsonResponse({"counts": counts, "through_id": end,
+                         "cursor": [page[39].received_at.isoformat(), page[39].pk] if len(page) > 40 else None})
