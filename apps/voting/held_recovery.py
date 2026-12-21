@@ -2,9 +2,11 @@
 from django.db import transaction
 from django.utils import timezone
 
+from .adaptive_learning import allowed_in_edition
 from .channels import sender_block_key, vote_source
-from .held_song_match import SongIndex
-from .models import (BlockedVotingPhone, ChartShow, InboundEvent, ReviewAudit,
+from .held_song_match import CODE, SongIndex
+from .ballot_learning import decision_for
+from .models import (BlockedVotingPhone, ChartShow, InboundEvent, RawVote, ReviewAudit,
                      SuspectedSpamVote, UnassignedVote)
 from .pipeline import lock_station
 from .services import VotingService
@@ -57,13 +59,23 @@ def recover(pk, show, index, actor=None):
     event = InboundEvent.objects.create(**identity, sender=row.sender, text=row.text,
         vote_text=match["vote_text"], chart_show=show, submitted_code=show.code,
         received_at=row.received_at, state="done")
+    day = timezone.localdate(row.received_at)
+    ballot = RawVote(station=STATION, chart_show=show, vote_date=day, receipt=event,
+                     raw_input=CODE.sub("", row.text, count=1).strip())
+    if not allowed_in_edition(ballot, song):
+        event.delete()
+        return "outside_edition"
+    prior, reason = decision_for(ballot)
+    if (prior and prior.target_id != song.pk) or reason == "conflicting_review_decisions":
+        event.delete()
+        return "review"
     channel = vote_source(row.provider)
     service = VotingService(channel, row.sender, STATION,
                             voter_fingerprint=row.sender if channel == "web" else "")
-    event.reply = service.handle_incoming_text(event.vote_text, timezone.localdate(row.received_at),
+    event.reply = service.handle_incoming_text(event.vote_text, day,
                                               chart_show=show, submitted_code=show.code, receipt=event)
     event.save(update_fields=["reply"])
-    accepted = hasattr(event, "recorded_vote")
+    accepted = RawVote.objects.filter(receipt=event).exists()
     if not accepted:
         # Preserve a held message for review if the normal intake declines it.
         event.delete()

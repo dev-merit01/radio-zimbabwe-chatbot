@@ -73,6 +73,13 @@ class SongIndex:
                     scores.append((min(first, second), "artist and title"))
                 if compact == key(left + right):
                     scores.append((1.0, "artist and title"))
+            # A longer message may mention a song in a greeting or dedication.
+            # Surface it to the reviewer without inferring voting intent.
+            phrase = " " + normalized + " "
+            if len(title_key) >= 6 and f" {t} " in phrase:
+                mentions_artist = any(len(token) >= 4 and f" {token} " in phrase
+                                      for token in a.split())
+                scores.append((.88 if mentions_artist else .74, "title in message"))
             score, basis = max(scores, key=lambda pair: pair[0])
             if score >= 0.70:
                 ranked.append((score, pk, basis))

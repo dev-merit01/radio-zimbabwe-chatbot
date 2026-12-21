@@ -39,3 +39,9 @@ class HeldBallotNarrativeTests(unittest.TestCase):
         for message in ("Please help me find my brother", "RZIM50 Makanaka Mwari # Ray Bopoto Favour"):
             result = index.suggest(message)
             self.assertFalse(result and result["ready"])
+
+    def test_conversational_mention_is_only_a_suggestion(self):
+        index = SongIndex([(5, "Test Singer", "Mountain Road")])
+        result = index.suggest("Rzim 50 hello friends please play Mountain Road by Test Singer for my brother")
+        self.assertEqual(result["song_id"], 5)
+        self.assertFalse(result["ready"])

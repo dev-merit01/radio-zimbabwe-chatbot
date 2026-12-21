@@ -1,17 +1,20 @@
 from datetime import timedelta
 
+from django.contrib.auth import get_user_model
+
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from apps.voting.held_recovery import STATION, assess, catalogue_index, recover
-from apps.voting.models import ChartShow, CleanedSong, InboundEvent, RawVote, UnassignedVote
+from apps.voting.models import ChartShow, CleanedSong, InboundEvent, RawVote, UnassignedVote, BlockedVotingPhone
+from apps.voting.channels import sender_block_key
 
 
 @override_settings(AI_ALL_VOTES=True)
 class HeldRecoveryTests(TestCase):
     def setUp(self):
         now = timezone.now()
-        self.show = ChartShow.objects.get(station=STATION, code="RZIM50")
+        self.show = ChartShow(station=STATION, code="RZIM50", name="Recovery Top 50", kind="year_end")
         self.show.schedule_mode = "campaign"
         self.show.campaign_start = now - timedelta(days=5)
         self.show.campaign_end = now + timedelta(days=1)
@@ -40,3 +43,21 @@ class HeldRecoveryTests(TestCase):
         self.row.reason = "show_closed"
         self.assertEqual(assess(self.row, self.show, self.index)[0], "outside_scope")
         self.assertFalse(InboundEvent.objects.filter(message_id=self.row.message_id).exists())
+
+    def test_blocked_sender_stays_held(self):
+        key = sender_block_key(self.row.provider, self.row.sender)
+        BlockedVotingPhone.objects.create(fingerprint=key)
+        self.assertEqual(recover(self.row.pk, self.show, self.index), "blocked_or_flagged")
+        self.assertFalse(RawVote.objects.exists())
+
+    @override_settings(SECURE_SSL_REDIRECT=False)
+    def test_preview_and_apply_api(self):
+        self.client.force_login(get_user_model().objects.create_superuser(username="preview-admin"))
+        url = "/api/workspace/unassigned/recover"
+        preview = self.client.post(url, {}, content_type="application/json")
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(preview.json()["counts"], {"strong_match": 1})
+        self.assertFalse(RawVote.objects.exists())
+        apply = self.client.post(url, {"through_id": preview.json()["through_id"], "apply": True},
+                                 content_type="application/json")
+        self.assertEqual(apply.json()["counts"], {"sent_to_verification": 1})
