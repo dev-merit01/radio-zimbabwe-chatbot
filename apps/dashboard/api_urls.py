@@ -34,6 +34,7 @@ urlpatterns = [
     path("workspace/multiplier", show_management.get_station_multiplier),
     path("workspace/shows/multiplier", show_management.set_station_multiplier),
     path("workspace/unassigned", show_management.unassigned_list),
+    path("workspace/unassigned/recover", show_management.recover_held_batch),
     path("workspace/unassigned/assign", show_management.assign_unassigned, name="assign_unassigned"),
     path("workspace/unassigned/dismiss", show_management.dismiss_unassigned, name="dismiss_unassigned"),
     path("workspace/sender-block", show_management.change_sender_block),
