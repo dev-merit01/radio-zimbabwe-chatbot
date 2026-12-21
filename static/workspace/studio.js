@@ -33,6 +33,42 @@
   let eligibleSearchSequence = 0, proposalSearchSequence = 0;
   let catalogueYear = "";
   let unassignedPage = 1;
+  let recoveryRunning = false;
+  let recoveryPreview = null;
+  async function scanHeld(apply) {
+    if (recoveryRunning) return;
+    recoveryRunning = true;
+    let through = apply ? recoveryPreview?.through_id : null;
+    let cursor = null;
+    const totals = {};
+    let assessed = 0;
+    const station = stationId;
+    if (!apply) recoveryPreview = null;
+    try {
+      do {
+        if (stationId !== station) throw new Error("Station changed. Run a fresh preview.");
+        const batch = await api("workspace/unassigned/recover", {apply, through_id: through, cursor});
+        through = batch.through_id;
+        cursor = batch.cursor;
+        Object.entries(batch.counts).forEach(([key, n]) => {
+          totals[key] = (totals[key] || 0) + n;
+          assessed += n;
+        });
+        const status = document.getElementById("recovery-status");
+        if (status) status.textContent = num(assessed) + " messages assessed…";
+      } while (cursor);
+      recoveryPreview = apply ? null : {through_id: through};
+      await render();
+      modal(apply ? "Recovery results" : "Recovery preview",
+        '<p>' + num(assessed) + ' messages assessed.</p>' +
+        Object.entries(totals).map(([key, n]) => '<p>' + esc(key.replaceAll("_", " ")) +
+          ': <strong>' + num(n) + '</strong></p>').join("") +
+        (!apply && totals.strong_match ? '<p>Send the clear RZIM50 matches through the normal voting rules?</p>' : ''),
+        !apply && totals.strong_match ? async () => ({afterSave: () => scanHeld(true).catch(err => toast(err.message))}) : null);
+    } finally {
+      recoveryRunning = false;
+    }
+  }
   const receiptDate = new Intl.DateTimeFormat("en-GB", {day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Harare"});
   const receiptTime = new Intl.DateTimeFormat("en-GB", {hour: "2-digit", minute: "2-digit", timeZone: "Africa/Harare"});
   let reportPeriod = "today";
@@ -774,7 +810,7 @@
             '<div class="show-grid">' + cardMarkup + '</div>' +
           '</section>';
         if (showsData.is_admin || stationAdmin || managerStudio) {
-          const waiting = await read("workspace/unassigned?page=" + unassignedPage);
+          const waiting = await read("workspace/unassigned?suggest=1&page=" + unassignedPage);
           if (current !== generation) return;
           unassignedPage = waiting.page;
           window.studioUnassigned = waiting.items;
@@ -806,12 +842,16 @@
               '<div class="show-settings-head"><h2 id="show-unassigned-title">Unassigned votes</h2>' +
                 '<span class="show-queue-count">' + num(waiting.total) + ' awaiting review</span></div>' +
               '<p>Review the message and choose its chart show, or dismiss it.</p>' +
+              (showsData.station === "radio_zimbabwe" && showsData.is_admin ?
+                btn("Preview vote recovery", "recover-held") + '<p id="recovery-status" role="status"></p>' : '') +
               (waiting.items.length
                 ? '<div class="show-queue-table">' + table(
                     ["Vote text", "Received (CAT)", "Intended chart", "Reason", "Actions"],
                     waiting.items.map((item) => {
                       const received = new Date(item.received_at);
                       return '<tr><td class="show-queue-text">' + esc(item.text) +
+                        (item.suggestion ? '<small>Catalogue match: ' + esc(item.suggestion.vote_text) +
+                          (item.suggestion.clear_route ? '' : ' · Confirm programme') + '</small>' : '') +
                         '</td><td><time datetime="' + esc(item.received_at) + '"><span>' +
                         esc(receiptDate.format(received)) + '</span><span>' + esc(receiptTime.format(received)) +
                         '</span></time></td><td>' + esc(item.intended_show || "Unspecified") +
@@ -1633,6 +1673,10 @@
         () => api("workspace/shows/routing", {require_codes: !showPolicyEnabled}));
       return;
     }
+    if (action === "recover-held") {
+      await scanHeld(false);
+      return;
+    }
     if (action === "show-dismiss") {
       const item = (window.studioUnassigned || []).find((row) => row.id === Number(id));
       if (!item) return;
@@ -1687,8 +1731,14 @@
       if (!options.length) { toast("Create a chart show first."); return; }
       modal("Assign unrecognised vote",
         '<p class="hint">Review the exact song before assigning. Only shows open when this message was received can accept it.</p>' +
-        showSelectField("Chart show", "show_id", options, options[0][0]) +
-        field("Song vote (remove incorrect code)", "vote_text", item.text),
+        (item.suggestion ? '<p>Suggested from the ' + esc(item.suggestion.basis) + ': <strong>' +
+          esc(item.suggestion.vote_text) + '</strong></p><p>Original: ' + esc(item.text) + '</p>' +
+          (item.suggestion.alternatives.length ? '<p>Also possible: ' +
+            item.suggestion.alternatives.map(esc).join(' / ') + '</p>' : '') : '') +
+        showSelectField("Chart show", "show_id", item.suggestion && !item.suggestion.clear_route ?
+          [["", "Choose the intended programme"], ...options] : options,
+          item.suggestion ? (item.suggestion.clear_route ? item.suggestion.show_id : "") : options[0][0]) +
+        field("Song vote (remove incorrect code)", "vote_text", item.suggestion?.vote_text || item.text),
         (fields) => api("workspace/unassigned/assign", {
           id: Number(id), show_id: Number(fields.get("show_id")),
           vote_text: fields.get("vote_text"),
