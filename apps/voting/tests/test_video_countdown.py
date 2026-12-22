@@ -85,9 +85,9 @@ class VideoCountdownTests(TestCase):
         import time
         from unittest.mock import patch
 
-        def deliver(number, key=b"video-test"):
+        def deliver(number, key=b"video-test", message_id="tv50-subscription-test"):
             body = json.dumps({"type": "whatsapp.received", "data": {
-                "whatsapp_id": "tv50-subscription-test", "direction": "inbound",
+                "whatsapp_id": message_id, "direction": "inbound",
                 "to": {"phone_number": number}, "from": {"phone_number": "+263771234567"},
                 "text": {"body": self.nominees[0].song.canonical_name},
             }}).encode()
@@ -105,7 +105,7 @@ class VideoCountdownTests(TestCase):
             self.assertFalse(InboundEvent.objects.exists())
             self.show.is_enabled = False
             self.show.save()
-            self.assertEqual(deliver("+263719122204").status_code, 200)
+            self.assertEqual(deliver("+263719122204", message_id="closed-delivery").status_code, 200)
             self.assertFalse(InboundEvent.objects.exists())
             self.show.is_enabled = True
             self.show.save()
