@@ -75,6 +75,45 @@ class VideoCountdownTests(TestCase):
         self.assertContains(self.client.get("/video-top-50/"), text)
 
 
+    @override_settings(SECURE_SSL_REDIRECT=False, BIRD_TV50_WEBHOOK_SECRET="dmlkZW8tdGVzdA==",
+                       BIRD_WEBHOOK_SECRET="b3RoZXI=")
+    def test_tv50_subscription_isolated_by_signature_and_recipient(self):
+        import base64
+        import hashlib
+        import hmac
+        import json
+        import time
+        from unittest.mock import patch
+
+        def deliver(number, key=b"video-test"):
+            body = json.dumps({"type": "whatsapp.received", "data": {
+                "whatsapp_id": "tv50-subscription-test", "direction": "inbound",
+                "to": {"phone_number": number}, "from": {"phone_number": "+263771234567"},
+                "text": {"body": self.nominees[0].song.canonical_name},
+            }}).encode()
+            timestamp = str(int(time.time()))
+            signature = hmac.new(key, ("evt." + timestamp + ".").encode() + body, hashlib.sha256).digest()
+            return self.client.post("/webhook/bird/tv50/", body, content_type="application/json",
+                                    HTTP_WEBHOOK_ID="evt", HTTP_WEBHOOK_TIMESTAMP=timestamp,
+                                    HTTP_WEBHOOK_SIGNATURE="v1," + base64.b64encode(signature).decode())
+
+        with patch("django.utils.timezone.now", return_value=self.start):
+            self.assertEqual(deliver("+263719122204", key=b"other").status_code, 403)
+            with patch("apps.bot.views.bird_station_for_message", side_effect=AssertionError):
+                for number in ("+263790603340", "", None):
+                    self.assertTrue(deliver(number).json()["ignored"])
+            self.assertFalse(InboundEvent.objects.exists())
+            self.show.is_enabled = False
+            self.show.save()
+            self.assertEqual(deliver("+263719122204").status_code, 200)
+            self.assertFalse(InboundEvent.objects.exists())
+            self.show.is_enabled = True
+            self.show.save()
+            self.assertEqual(deliver("+263719122204").status_code, 200)
+            self.assertEqual(InboundEvent.objects.get(message_id="tv50-subscription-test").state, "done")
+            self.assertFalse(OutboundMessage.objects.exists())
+
+
 @override_settings(SECURE_SSL_REDIRECT=False)
 class VideoCountdownSetupTests(TestCase):
     def test_admin_configures_one_show_without_opening_voting_by_default(self):
