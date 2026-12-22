@@ -3,7 +3,7 @@ from apps.accounts import station_staff
 from apps.voting.vote_review import review_vote
 from .views import chart_today, dashboard, chart_archives, chart_detail, stats_overview
 
-from .video_countdown import add_nominee
+from .video_countdown import add_nominee, save_programme
 from . import desktop, workspace, show_management, eligibility, presenter_management, station_management, matching_intelligence, company_management
 from apps.licensing import views as licensing
 
@@ -30,7 +30,7 @@ urlpatterns = [
     path("workspace/presenters/create", presenter_management.create_presenter),
     path("workspace/presenters/assign", presenter_management.assign_presenter),
     path("workspace/shows", show_management.list_shows),
-    path("workspace/shows/save", show_management.save_show, name="manager_save_show"),
+    path("workspace/shows/save", save_programme, name="manager_save_show"),
     path("workspace/shows/archive", show_management.archive_show),
     path("workspace/shows/routing", show_management.set_routing_policy, name="manager_routing"),
     path("workspace/multiplier", show_management.get_station_multiplier),
