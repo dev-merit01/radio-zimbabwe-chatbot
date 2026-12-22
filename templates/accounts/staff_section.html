@@ -31,11 +31,11 @@
 {% include "accounts/staff_review_queue.html" %}
 {% elif tab == "shows" %}
 {% for item in records %}<article class="workspace-record"><a href="{% querystring tab='chart' show=item.pk page=None %}"><strong>{{ item.name }}</strong></a><p>{% if item.station == "video_top_50" %}WhatsApp 0719122204 · Artist - Song Title · <a href="/video-top-50/">Official shortlist</a>{% else %}{{ item.code }} · {{ item.get_kind_display }} · Top {{ item.chart_size }}{% endif %}{% if item.presenter_name %} · {{ item.presenter_name }}{% endif %}</p>
-{% if 'shows' in rights and not item.is_archived %}<details><summary>Edit programme</summary><form method="post" class="report-field-grid">{% csrf_token %}<input type="hidden" name="programme" value="{{ item.pk }}"><input type="hidden" name="action" value="shows"><label>Presenter name <input name="presenter" maxlength="120" value="{{ item.presenter_name }}"></label>{% if item.station == "video_top_50" %}
+{% if 'shows' in rights and not item.is_archived %}<details><summary>Edit programme</summary><form method="post" {% if item.station == "video_top_50" %}action="/api/workspace/video-settings/staff"{% endif %} class="report-field-grid">{% csrf_token %}<input type="hidden" name="programme" value="{{ item.pk }}"><input type="hidden" name="action" value="shows"><label>Presenter name <input name="presenter" maxlength="120" value="{{ item.presenter_name }}"></label>{% if item.station == "video_top_50" %}
 <label>Voting opens (Zimbabwe time)<input type="datetime-local" name="campaign_start" value="{{ item.campaign_start|date:'Y-m-d\TH:i' }}"></label>
 <label>Voting closes (Zimbabwe time)<input type="datetime-local" name="campaign_end" value="{{ item.campaign_end|date:'Y-m-d\TH:i' }}"></label>
-<label><input type="checkbox" name="is_enabled" {% if item.is_enabled %}checked{% endif %}> Enable voting during these dates</label>
-<p>Save the dates, publish the 100-video shortlist in Eligible songs, then enable voting. Each viewer can vote for five different videos per day.</p>
+<label><input type="checkbox" name="is_enabled" {% if item.is_enabled or not item.campaign_start %}checked{% endif %}> Enable voting during these dates</label>
+<p>Save with voting enabled to publish the shortlist and open voting at the selected start time. Each viewer can vote for five different videos per day.</p>
 {% else %}<label>Daily vote limit <input type="number" required min="1" max="100" name="daily_limit" value="{{ item.daily_limit }}"></label>{% endif %}<button class="button secondary">Save changes</button></form></details>{% endif %}</article>{% empty %}<p>No chart shows for this selection.</p>{% endfor %}
 {% elif tab == "eligibility" %}
 <p>Select a chart show to open its eligible song lists.</p>

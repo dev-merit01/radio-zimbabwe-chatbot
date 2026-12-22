@@ -132,15 +132,18 @@ class VideoCountdownSetupTests(TestCase):
             self.assertEqual(response.status_code, 200, response.content)
             return response.json()
 
-        start = timezone.now() + timedelta(days=45)
+        start = timezone.now() - timedelta(hours=1)
         end = start + timedelta(days=20)
         config = {"id": show.pk, "name": "Video Top 50", "code": "VIDEO50", "kind": "year_end",
                   "schedule_mode": "campaign", "chart_size": 50, "daily_limit": 5,
                   "campaign_start": start.isoformat(), "campaign_end": end.isoformat()}
-        post("shows/save", config)
+        self.assertEqual(show.name, "ZBC TOP 50")
+        self.assertEqual(post("shows/save", {**config, "is_enabled": True})["show"]["is_enabled"], True)
+        show.refresh_from_db()
+        self.assertTrue(show.accepts_at(timezone.now()))
+        self.assertTrue(show.eligible_editions.filter(status="locked").exists())
         edition = post("eligibility/create", {"chart_show_id": show.pk, "chart_date": timezone.localdate(end).isoformat()})
         self.assertEqual(edition["edition"]["candidate_count"], 100)
-        post("eligibility/submit", {"edition_id": edition["edition"]["id"]})
         self.assertEqual(post("shows/save", {**config, "is_enabled": True})["show"]["is_enabled"], True)
         self.client.logout()
         self.assertContains(self.client.get("/video-top-50/"), "Watch on YouTube", count=100)

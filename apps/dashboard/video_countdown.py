@@ -22,7 +22,7 @@ def shortlist(request):
     edition = EligibleEdition.objects.filter(station=STATION, chart_show__code=CODE,
                                             status="locked").select_related("chart_show").first()
     videos = VideoNominee.objects.filter(song__candidate_editions__edition=edition).select_related("song"
-             ).order_by("song__artist", "song__title") if edition else []
+             ).order_by("-chart_date", "chart_rank", "youtube_id") if edition else []
     return render(request, "video_shortlist.html", {
         "videos": videos, "edition": edition,
         "accepting": edition and edition.chart_show.accepts_at(timezone.now()),
@@ -60,3 +60,65 @@ def add_nominee(request):
         ReviewAudit.objects.create(station=STATION, actor=request.user, action="video_nominee_added",
                                    details={"nominee_id": nominee.pk, "credited_artist": credit})
     return JsonResponse({"ok": True})
+
+
+@transaction.atomic
+def save_video_settings(request, data):
+    from .show_management import parsed_bool, save_show_settings
+    from apps.voting.video_countdown import publish_campaign_shortlist
+
+    lock_station(STATION)
+    show = ChartShow.objects.select_for_update().get(station=STATION, code=CODE)
+    if data.get("id") != show.pk:
+        raise ValueError("Select ZBC TOP 50 to configure the countdown.")
+    data = {**data, "name": "ZBC TOP 50"}
+    if parsed_bool(data, "is_enabled", False) and not show.eligible_editions.filter(status="locked").exists():
+        save_show_settings(request, STATION, {**data, "is_enabled": False})
+        show.refresh_from_db()
+        if not show.campaign_start or not show.campaign_end or show.campaign_end <= timezone.now():
+            raise ValueError("Enter the opening time and a closing time in the future.")
+        publish_campaign_shortlist(show, request.user)
+    return save_show_settings(request, STATION, data)
+
+
+@require_POST
+@api_access("admin", station_admin_right="shows")
+def save_programme(request):
+    from .show_management import save_show_settings
+
+    station = get_active_station(request)
+    data = json.loads(request.body)
+    if station == STATION:
+        return save_video_settings(request, data)
+    return save_show_settings(request, station, data)
+
+
+@require_POST
+@transaction.atomic
+def staff_video_settings(request):
+    from django.contrib import messages
+    from django.core.exceptions import PermissionDenied
+    from django.shortcuts import get_object_or_404, redirect
+    from apps.accounts.models import StaffAccess
+    from apps.accounts.staff_policy import permitted, shows_for, stations_for
+    from .show_management import serialize
+
+    user = request.user
+    if not user.is_authenticated:
+        raise PermissionDenied
+    if not user.is_superuser:
+        user.staff_access = get_object_or_404(StaffAccess.objects.select_for_update(), user=user)
+    if not all(permitted(user, right) for right in ("shows", "view_shows")):
+        raise PermissionDenied
+    show = get_object_or_404(shows_for(user, stations_for(user)), station=STATION, code=CODE,
+                             pk=request.POST.get("programme"), is_archived=False)
+    data = serialize(show)
+    data.update(presenter_name=request.POST.get("presenter", ""), campaign_start=request.POST.get("campaign_start"),
+                campaign_end=request.POST.get("campaign_end"), is_enabled=request.POST.get("is_enabled") == "on")
+    try:
+        save_video_settings(request, data)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "ZBC TOP 50 settings saved.")
+    return redirect("/accounts/staff/?tab=shows")
