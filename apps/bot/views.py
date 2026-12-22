@@ -102,7 +102,7 @@ def bird_station_for_message(message):
     return getattr(settings, "BIRD_STATION", "")
 
 
-def receive(request, provider):
+def receive(request, provider, *, tv50_only=False):
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=405)
     try:
@@ -111,7 +111,7 @@ def receive(request, provider):
         return JsonResponse({"error": "Payload too large"}, status=413)
     if len(body) > 262144:
         return JsonResponse({"error": "Payload too large"}, status=413)
-    if not authorised(request, provider):
+    if not authorised(request, "bird_tv50" if tv50_only else provider):
         return JsonResponse({"error": "Webhook authentication failed"}, status=403)
     try:
         payload = json.loads(request.body)
@@ -120,7 +120,17 @@ def receive(request, provider):
         station = getattr(settings, f"{provider.upper()}_STATION")
         if provider == "bird":
             message = payload.get("payload", payload.get("data", payload))
-            station = bird_station_for_message(message)
+            if tv50_only:
+                from apps.voting.video_countdown import NUMBER, STATION
+                recipient = message.get("to") if isinstance(message, dict) else None
+                event = payload.get("type") or payload.get("event")
+                if (event != "whatsapp.received" or not isinstance(recipient, dict)
+                        or recipient.get("phone_number") not in (NUMBER, "+" + NUMBER)
+                        or message.get("direction") not in (None, "inbound", "incoming")):
+                    return JsonResponse({"ok": True, "ignored": True})
+                station = STATION
+            else:
+                station = bird_station_for_message(message)
             if station is None:
                 # Unknown Bird recipients must never affect any station's votes.
                 return JsonResponse({"ok": True, "ignored": True, "reason": "Unmapped Bird destination"})
@@ -302,3 +312,8 @@ def whatsapp_webhook(request):
 @csrf_exempt
 def bird_webhook(request):
     return receive(request, "bird")
+
+
+@csrf_exempt
+def tv50_webhook(request):
+    return receive(request, "bird", tv50_only=True)
