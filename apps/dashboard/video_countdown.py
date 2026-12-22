@@ -91,3 +91,34 @@ def save_programme(request):
     if station == STATION:
         return save_video_settings(request, data)
     return save_show_settings(request, station, data)
+
+
+@require_POST
+@transaction.atomic
+def staff_video_settings(request):
+    from django.contrib import messages
+    from django.core.exceptions import PermissionDenied
+    from django.shortcuts import get_object_or_404, redirect
+    from apps.accounts.models import StaffAccess
+    from apps.accounts.staff_policy import permitted, shows_for, stations_for
+    from .show_management import serialize
+
+    user = request.user
+    if not user.is_authenticated:
+        raise PermissionDenied
+    if not user.is_superuser:
+        user.staff_access = get_object_or_404(StaffAccess.objects.select_for_update(), user=user)
+    if not all(permitted(user, right) for right in ("shows", "view_shows")):
+        raise PermissionDenied
+    show = get_object_or_404(shows_for(user, stations_for(user)), station=STATION, code=CODE,
+                             pk=request.POST.get("programme"), is_archived=False)
+    data = serialize(show)
+    data.update(presenter_name=request.POST.get("presenter", ""), campaign_start=request.POST.get("campaign_start"),
+                campaign_end=request.POST.get("campaign_end"), is_enabled=request.POST.get("is_enabled") == "on")
+    try:
+        save_video_settings(request, data)
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "ZBC TOP 50 settings saved.")
+    return redirect("/accounts/staff/?tab=shows")
