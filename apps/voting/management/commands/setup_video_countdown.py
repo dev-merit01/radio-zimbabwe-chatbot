@@ -29,25 +29,32 @@ class Command(BaseCommand):
         ):
             return
         lock_station(STATION)
-        if ChartShow.objects.filter(station=STATION, code=CODE).exists():
-            return
-        if BroadcastStation.objects.filter(bird_number=NUMBER).exists() or routes.get(NUMBER, routes.get("+" + NUMBER)) not in (None, STATION):
-            raise CommandError("The reserved video number already belongs to another route.")
-        if BroadcastStation.objects.filter(slug=STATION).exists():
-            raise CommandError("An existing station already uses the video countdown ID.")
-        owner = CompanyStation.objects.get(station_slug="radio_zimbabwe")
-        BroadcastStation.objects.create(slug=STATION, name="Zimbabwe Video Top 50", bird_number=NUMBER, is_active=True)
-        CompanyStation.objects.create(station_slug=STATION, company_id=owner.company_id)
-        ChartShow.objects.create(station=STATION, name="Zimbabwe Video Top 50", code=CODE, kind="year_end",
-                                 schedule_mode="campaign", chart_size=50, daily_limit=5, eligibility_enforced=True)
+        show = ChartShow.objects.filter(station=STATION, code=CODE).first()
+        if show:
+            ChartShow.objects.filter(pk=show.pk).exclude(name="ZBC TOP 50").update(name="ZBC TOP 50")
+            BroadcastStation.objects.filter(slug=STATION).exclude(name="ZBC TOP 50").update(name="ZBC TOP 50")
+            if show.eligible_editions.filter(status="locked").exists():
+                return
+        else:
+            if BroadcastStation.objects.filter(bird_number=NUMBER).exists() or routes.get(NUMBER, routes.get("+" + NUMBER)) not in (None, STATION):
+                raise CommandError("The reserved video number already belongs to another route.")
+            if BroadcastStation.objects.filter(slug=STATION).exists():
+                raise CommandError("An existing station already uses the video countdown ID.")
+            owner = CompanyStation.objects.get(station_slug="radio_zimbabwe")
+            BroadcastStation.objects.create(slug=STATION, name="ZBC TOP 50", bird_number=NUMBER, is_active=True)
+            CompanyStation.objects.create(station_slug=STATION, company_id=owner.company_id)
+            ChartShow.objects.create(station=STATION, name="ZBC TOP 50", code=CODE, kind="year_end",
+                                     schedule_mode="campaign", chart_size=50, daily_limit=5, eligibility_enforced=True)
         path = Path(__file__).resolve().parents[2] / "data" / "video_top50_2026.csv"
         with path.open(encoding="utf-8", newline="") as source:
             rows = list(csv.DictReader(source))
         if len(rows) != 100 or len({video_key(r["artist"] + " - " + r["title"]) for r in rows}) != 100:
             raise CommandError("Expected 100 distinct starter videos.")
         for row in rows:
+            if VideoNominee.objects.filter(youtube_id=row["youtube_id"]).exists():
+                continue
             song = CleanedSong.objects.create(station=STATION, artist=row["artist"], title=row["title"],
                                               status="verified", catalogue_year=2026)
             VideoNominee.objects.create(song=song, youtube_id=row["youtube_id"], credited_artist=row["credited_artist"],
                                         chart_date=row["chart_date"], chart_rank=row["chart_rank"])
-        self.stdout.write("Provisioned the closed Zimbabwe Video Top 50 and its 100-video catalogue.")
+        self.stdout.write("Prepared ZBC TOP 50 and its 100-video catalogue.")
