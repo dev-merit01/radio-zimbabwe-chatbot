@@ -212,7 +212,7 @@ def receive(request, provider, *, tv50_only=False):
             from apps.voting.channels import normalized_phone
             from apps.voting.video_countdown import NUMBER
             if provider == "bird" and normalized_phone(message.get("to", {}).get("phone_number")) == "+" + NUMBER:
-                receive_video(message_id, key, text, timezone.now())
+                receive_video(message_id, key, text, timezone.now(), phone_last_four=normalized_phone(sender)[-4:])
             return JsonResponse({"ok": True})
         # Freeze the original routing decision on provider retries, even when
         # an administrator has since changed a code or voting period.

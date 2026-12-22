@@ -70,7 +70,14 @@ class VideoCountdownTests(TestCase):
                                         HTTP_WEBHOOK_ID="v1", HTTP_WEBHOOK_TIMESTAMP=timestamp,
                                         HTTP_WEBHOOK_SIGNATURE="v1," + signature)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(InboundEvent.objects.get(message_id="wam-video").state, "done")
+        from apps.dashboard.workspace import incoming_listener
+
+        receipt = InboundEvent.objects.get(message_id="wam-video")
+        self.assertEqual(receipt.state, "done")
+        vote = receipt.recorded_vote
+        self.assertEqual(incoming_listener(vote), "••••4567")
+        vote.user.phone_last_four = None
+        self.assertEqual(incoming_listener(vote), "Number unavailable")
         self.assertFalse(OutboundMessage.objects.exists())
         self.assertContains(self.client.get("/video-top-50/"), text)
 

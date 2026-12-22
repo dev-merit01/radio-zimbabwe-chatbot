@@ -20,7 +20,7 @@ def video_key(text):
 
 
 @transaction.atomic
-def receive_video(message_id, sender_key, text, received_at):
+def receive_video(message_id, sender_key, text, received_at, *, phone_last_four=""):
     lock_station(STATION)
     delivery, created = VideoDelivery.objects.get_or_create(message_id=message_id)
     if not created or not sender_key or len(text) > 512 or len(text.splitlines()) != 1:
@@ -68,6 +68,9 @@ def receive_video(message_id, sender_key, text, received_at):
         sender=sender_key, text=text, vote_text=text, state="done", received_at=received_at,
     )
     listener, _ = User.objects.get_or_create(station=STATION, channel="whatsapp", user_ref=sender_key)
+    if phone_last_four and listener.phone_last_four != phone_last_four:
+        listener.phone_last_four = phone_last_four
+        listener.save(update_fields=["phone_last_four"])
     delivery.vote = RawVote.objects.create(
         station=STATION, chart_show=show, receipt=receipt, user=listener, source="whatsapp",
         voter_fingerprint=sender_key, raw_input=text, artist_raw=song.artist, song_raw=song.title,

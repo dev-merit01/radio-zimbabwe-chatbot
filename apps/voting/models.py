@@ -347,6 +347,7 @@ class User(models.Model):
     )
     channel = models.CharField(max_length=16, choices=CHANNEL_CHOICES)
     user_ref = models.CharField(max_length=64)
+    phone_last_four = models.CharField(max_length=4, blank=True, null=True)
     station = models.CharField(
         max_length=32, choices=Station.choices, default=Station.RADIO_ZIMBABWE
     )
