@@ -28,7 +28,7 @@ const assert = require('node:assert/strict');
   await page.getByLabel('Password', {exact: true}).fill('local-browser-test-only');
   await page.getByRole('button', {name: 'Sign in', exact: true}).click();
   await page.locator('#chart-options').waitFor();
-  assert.ok((await page.locator('.chart-period-meta').innerText()).includes('1 vote = 1 point'));
+  assert.ok((await page.locator('.chart-period-meta').innerText()).includes('Votes include any chart adjustments'));
   // Provision and use a manager through the same controls as a deployed studio.
   const managerName = "manager-" + Date.now();
   const managerPassword = "Local-browser-test-8942";
@@ -355,7 +355,7 @@ const assert = require('node:assert/strict');
   await page.screenshot({path:'/tmp/airvote-profile.png',fullPage:true});
   await page.getByRole('link', {name:'Back to workspace',exact:true}).click();
   await page.locator('#chart-options').waitFor();
-  assert.ok((await page.locator('.chart-period-meta').innerText()).includes('Verified votes only'));
+  assert.ok((await page.locator('.chart-period-meta').innerText()).includes('Votes include any chart adjustments'));
   assert.equal(await page.locator('#refresh').count(),0);
   assert.deepEqual(errors,[]);
   await browser.close();
