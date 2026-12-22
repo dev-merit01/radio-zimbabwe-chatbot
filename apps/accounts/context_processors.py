@@ -6,6 +6,7 @@ from .models import (
 
 
 _STATION_LOGOS = {
+    "video_top_50": "images/zbc.jpg",
     Station.RADIO_ZIMBABWE: "images/radioZim.jpg",
     Station.NATIONAL_FM: "images/national_fm.webp",
     Station.POWER_FM: "images/power_fm.webp",

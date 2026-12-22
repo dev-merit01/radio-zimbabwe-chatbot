@@ -309,6 +309,15 @@ def add_song(request):
     return JsonResponse({"ok": True, "id": songs[0].pk, "status": "verified"}, status=201)
 
 
+def incoming_listener(vote):
+    if vote.source == "web":
+        return "Verified visitor"
+    if vote.station == "video_top_50" and vote.source == "whatsapp":
+        suffix = vote.user.phone_last_four
+        return "••••" + suffix if suffix else "Number unavailable"
+    return "••••" + vote.user.user_ref[-4:]
+
+
 @api_access()
 def incoming(request):
     station = get_active_station(request)
@@ -347,8 +356,7 @@ def incoming(request):
                     "source": v.source,
                     "source_label": source_label(v.source),
                     "verification_status": v.ai_status,
-                    "listener": ("Verified visitor" if v.source == "web"
-                                 else "••••" + v.user.user_ref[-4:]),
+                    "listener": incoming_listener(v),
                     "date": str(v.vote_date),
                     "received_at": v.created_at.isoformat(),
                 }
