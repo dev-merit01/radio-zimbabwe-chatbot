@@ -1,0 +1,62 @@
+"""Published viewer shortlist and staff-only video catalogue additions."""
+import json
+import re
+from datetime import date
+
+from django.db import transaction
+from django.http import HttpResponseForbidden, JsonResponse
+from django.shortcuts import render
+from django.utils import timezone
+from django.views.decorators.http import require_GET, require_POST
+
+from apps.accounts.context_processors import get_active_station
+from apps.voting.models import ChartShow, CleanedSong, EligibleEdition, ReviewAudit, VideoNominee
+from apps.voting.pipeline import lock_station
+from apps.voting.video_countdown import CODE, STATION
+
+from .workspace import api_access
+
+
+@require_GET
+def shortlist(request):
+    edition = EligibleEdition.objects.filter(station=STATION, chart_show__code=CODE,
+                                            status="locked").select_related("chart_show").first()
+    videos = VideoNominee.objects.filter(song__candidate_editions__edition=edition).select_related("song"
+             ).order_by("song__artist", "song__title") if edition else []
+    return render(request, "video_shortlist.html", {
+        "videos": videos, "edition": edition,
+        "accepting": edition and edition.chart_show.accepts_at(timezone.now()),
+    })
+
+
+@require_POST
+@api_access("admin", station_admin_right="shows")
+def add_nominee(request):
+    if get_active_station(request) != STATION:
+        return HttpResponseForbidden()
+    data = json.loads(request.body)
+    artist, title, credit = [str(data.get(k) or "").strip() for k in ("artist", "title", "credit")]
+    if not all(1 <= len(s) <= 240 for s in (artist, title, credit)) or credit.casefold() not in artist.casefold():
+        raise ValueError("Enter the artist, title and the credited Zimbabwean artist as listed.")
+    match = re.fullmatch(r"https://(?:www\.youtube\.com/watch\?v=|youtu\.be/)([\w-]{11})",
+                         str(data.get("video_url", "")).strip(), re.ASCII)
+    if not match:
+        raise ValueError("Use a YouTube watch or youtu.be link.")
+    chart_day = date.fromisoformat(str(data.get("chart_date", "")))
+    rank = int(data.get("rank", 0))
+    if chart_day > timezone.localdate() or not 1 <= rank <= 100:
+        raise ValueError("Enter a past or current chart date and rank from 1 to 100.")
+    with transaction.atomic():
+        lock_station(STATION)
+        show = ChartShow.objects.get(station=STATION, code=CODE)
+        if show.eligible_editions.filter(status="locked").exists():
+            raise ValueError("The published video shortlist is locked.")
+        song, _ = CleanedSong.objects.get_or_create(station=STATION, canonical_name=f"{artist} - {title}",
+                                                   defaults={"artist": artist, "title": title, "status": "verified"})
+        if song.status != "verified":
+            raise ValueError("Verify the existing catalogue entry before adding its video.")
+        nominee = VideoNominee.objects.create(song=song, youtube_id=match[1], credited_artist=credit,
+                                             chart_date=chart_day, chart_rank=rank)
+        ReviewAudit.objects.create(station=STATION, actor=request.user, action="video_nominee_added",
+                                   details={"nominee_id": nominee.pk, "credited_artist": credit})
+    return JsonResponse({"ok": True})

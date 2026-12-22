@@ -36,6 +36,7 @@ def serialize(show):
         "broadcast_start": show.broadcast_start.strftime("%H:%M") if show.broadcast_start else "",
         "broadcast_end": show.broadcast_end.strftime("%H:%M") if show.broadcast_end else "",
         "code": show.code, "kind": show.kind,
+        "video_line": show.station == "video_top_50" and show.code == "VIDEO50",
         "schedule_mode": show.schedule_mode,
         "is_enabled": show.is_enabled, "manual_open": show.manual_open,
         "is_archived": show.is_archived,
@@ -142,10 +143,12 @@ def parsed_optional_broadcast_time(data, key):
 @require_POST
 @api_access("admin", station_admin_right="shows")
 def save_show(request):
-    data = json.loads(request.body)
+    return save_show_settings(request, get_active_station(request), json.loads(request.body))
+
+
+def save_show_settings(request, station, data):
     if not isinstance(data, dict):
         raise ValueError("Expected show settings.")
-    station = get_active_station(request)
     show_id = data.get("id")
     if show_id is not None and (type(show_id) is not int or show_id <= 0):
         raise ValueError("Invalid chart show ID.")
@@ -203,6 +206,15 @@ def save_show(request):
         ).first() if show_id is not None else None)
         if show_id is not None and show is None:
             return JsonResponse({"error": "Chart show not found."}, status=404)
+        from apps.voting.video_countdown import STATION, CODE
+        closing_video = bool(station == STATION and show and not enabled and show.accepts_at(timezone.now()))
+        if station == STATION:
+            if not show or code != CODE or kind != "year_end" or mode != "campaign" or size != 50 or limit != 5:
+                raise ValueError("Use the existing Video Top 50 with five daily votes and campaign dates.")
+            if enabled and not show.eligible_editions.filter(status="locked").exists():
+                raise ValueError("Save campaign dates, then publish the 100-video shortlist before enabling voting.")
+            if closing_video:
+                end = timezone.now()
         if show and (show.kind == "legacy" or show.is_archived):
             raise ValueError("Historical or archived shows cannot be edited.")
         if (show and show.code != code and show.accepts_at(timezone.now())
@@ -235,7 +247,7 @@ def save_show(request):
                 show.schedule_mode != mode
                 or show.broadcast_weekday != broadcast
                 or show.campaign_start != start
-                or show.campaign_end != end
+                or (show.campaign_end != end and not closing_video)
             ):
                 raise ValueError(
                     "Published candidate lists lock the programme schedule."

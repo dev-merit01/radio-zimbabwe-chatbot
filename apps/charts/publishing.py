@@ -55,7 +55,13 @@ def publish_edition(station, chart_date, actor, size=20, kind="weekly", chart_sh
     elif kind == "year_end":
         if show.kind not in {"year_end", "legacy"}:
             raise ValueError("Select the end-of-year chart show.")
-        if chart_date.month != 12 or size != 50:
+        from apps.voting.video_countdown import STATION
+        if station == STATION:
+            if not actor or not actor.is_superuser or not show.campaign_end or timezone.now() < show.campaign_end:
+                raise ValueError("A Super Admin can publish the video countdown after voting closes.")
+            if chart_date != campaign_local_dates(show)[1]:
+                raise ValueError("Publish the full countdown using the final campaign date.")
+        if (station != STATION and chart_date.month != 12) or size != 50:
             raise ValueError(
                 "The year-end chart must be a Top 50 with a December publication date."
             )

@@ -83,6 +83,9 @@ def route_vote(station, text, received_at=None):
     recording in the held-vote queue; no chart tally is changed here.
     """
     received_at = received_at or timezone.now()
+    from apps.voting.video_countdown import STATION
+    if station == STATION:
+        return None, "", "", "dedicated_video_line"
     raw = (text or "").strip()
     start = CODE_VOTE.match(raw)
     end = CODE_AT_END.match(raw)

@@ -740,9 +740,9 @@
           const statusStyle = show.accepting ? "live"
             : historical ? "historical" : archived ? "archived"
             : show.is_enabled ? "scheduled" : "disabled";
-          const typeLabel = historical ? "STATION ARCHIVE"
+          const typeLabel = show.video_line ? "VIDEO COUNTDOWN" : historical ? "STATION ARCHIVE"
             : show.kind === "year_end" ? "ANNUAL COUNTDOWN" : "WEEKLY PROGRAMME";
-          const code = historical ? '<span class="show-code legacy-code">Historical records only</span>'
+          const code = show.video_line ? "0719122204" : historical ? '<span class="show-code legacy-code">Historical records only</span>'
             : '<span class="show-code">' + esc(show.code) + '</span>';
           const detail = historical ? "Existing station-wide votes and saved charts"
             : show.kind === "year_end" ? "Separate Top 50 campaign"
@@ -764,16 +764,16 @@
             '<h3 class="show-card-title">' + esc(show.name) + '</h3>' +
             '<p class="show-card-description">' + detail + '</p>' +
             broadcast +
-            '<div class="show-code-block"><span class="show-code-label">VOTING CODE</span>' +
+            '<div class="show-code-block"><span class="show-code-label">' + (show.video_line ? "WHATSAPP NUMBER" : "VOTING CODE") + '</span>' +
               code + '</div>' +
             (historical ? "" : '<p class="show-vote-example">Send: <strong>' +
-              esc(show.code) + ' Artist - Song</strong></p>') +
+              (show.video_line ? 'Artist - Song Title' : esc(show.code) + ' Artist - Song') + '</strong></p>') +
             '<div class="show-card-actions">' +
               btn("View results", "show-select", show.id) +
               ((showsData.is_admin || stationAdmin || managerStudio) && !historical && !archived
                 ? btn("Edit settings", "show-edit", show.id) +
-                  btn("Duplicate", "show-duplicate", show.id) +
-                  (managerStudio ? "" : btn("Archive", "show-archive", show.id))
+                  (show.video_line ? btn("Add video nominee", "video-nominee", show.id) + '<a class="button secondary" href="/video-top-50/">Public shortlist</a>' : btn("Duplicate", "show-duplicate", show.id)) +
+                  (managerStudio || show.video_line ? "" : btn("Archive", "show-archive", show.id))
                 : "") +
             '</div>' +
           '</article>';
@@ -785,7 +785,7 @@
             '<div class="show-summary-item"><span>Accepting votes now</span><strong>' +
               num(liveCount) + '</strong></div>' +
             '<div class="show-summary-item"><span>Voting codes</span><strong>' +
-              (showsData.require_codes ? "Required" : "Optional") + '</strong></div>' +
+              (programmeShows.some(s => s.video_line) ? "No code needed" : showsData.require_codes ? "Required" : "Optional") + '</strong></div>' +
           '</div>' +
           (!liveCount
             ? '<section class="review-callout" role="status"><h3>No chart shows are accepting votes</h3>' +
@@ -805,11 +805,11 @@
             '<div class="show-directory-head">' +
               '<div><h2 id="show-directory-title">Programmes for this station</h2>' +
                 '<p>Manage each programme independently. Previous station votes remain preserved.</p></div>' +
-              ((showsData.is_admin || stationAdmin || managerStudio) ? btn("+ Create chart show", "show-new") : "") +
+              ((!programmeShows.some(s => s.video_line) && (showsData.is_admin || stationAdmin || managerStudio)) ? btn("+ Create chart show", "show-new") : "") +
             '</div>' +
             '<div class="show-grid">' + cardMarkup + '</div>' +
           '</section>';
-        if (showsData.is_admin || stationAdmin || managerStudio) {
+        if (!programmeShows.some(s => s.video_line) && (showsData.is_admin || stationAdmin || managerStudio)) {
           const waiting = await read("workspace/unassigned?suggest=1&page=" + unassignedPage);
           if (current !== generation) return;
           unassignedPage = waiting.page;
@@ -913,7 +913,7 @@
                 )
               : empty),
           permissions.can_publish
-            ? btn(selectedShow?.kind === "year_end" ? "Publish year-end Top 50" : selectedShow?.kind === "legacy" ? "Save Saturday chart" : "Publish this chart", "publish") + (selectedShow?.kind === "legacy" ? btn("Save December Top 50", "publish-year") : "")
+            ? btn(selectedShow?.video_line ? "Publish Video Top 50" : selectedShow?.kind === "year_end" ? "Publish year-end Top 50" : selectedShow?.kind === "legacy" ? "Save Saturday chart" : "Publish this chart", "publish") + (selectedShow?.kind === "legacy" ? btn("Save December Top 50", "publish-year") : "")
             : "",
         );
       } else if (page === "administration") {
@@ -1308,16 +1308,17 @@
       '<input name="' + name + '" type="' + type + '" value="' + esc(value ?? "") + '"' +
       (name === "code" ? ' maxlength="16"' : name === "name" ? ' maxlength="120"' : "") +
       (type === "number" ? ' min="1" max="100"' : "") +
+      (show.video_line && ["daily_limit", "chart_size"].includes(name) ? " readonly" : "") +
       (required ? " required" : "") + '></label>';
     return '<div class="show-form">' +
       '<p class="show-form-help">Programme codes must be unique within this station. Changes to a show do not move existing votes or rewrite saved charts.</p>' +
       '<fieldset class="show-form-section"><legend>Programme details</legend>' +
         '<div class="show-form-grid">' +
         input("Programme name", "name", show.name || "") +
-        input("Voting code (2–16 letters or numbers)", "code", show.code || "") +
+        (show.video_line ? '<input type="hidden" name="code" value="VIDEO50"><p>WhatsApp 0719122204 · Artist - Song Title · No replies</p>' : input("Voting code (2–16 letters or numbers)", "code", show.code || "")) +
         input("Presenter (on-air name, optional)", "presenter_name", show.presenter_name || "", "text", false) +
         showSelectField("Chart type", "kind",
-          [["weekly", "Regular weekly show"], ["year_end", "End-of-year Top 50"]], show.kind || "weekly") +
+          show.video_line ? [["year_end", "Video Top 50 countdown"]] : [["weekly", "Regular weekly show"], ["year_end", "End-of-year Top 50"]], show.kind || "weekly") +
         input("Official chart size", "chart_size", show.chart_size || 20, "number") +
         input("Daily vote limit per listener", "daily_limit", show.daily_limit ?? 5, "number") +
         showSelectField("Voting schedule", "schedule_mode",
@@ -1625,6 +1626,16 @@
       navigate("overview");
       return;
     }
+    if (action === "video-nominee") {
+      modal("Add a video to the catalogue",
+        field("Artist, including featured credits", "artist") + field("Song title", "title") +
+        field("Credited Zimbabwean artist", "credit") + field("YouTube video link", "video_url") +
+        field("Zimbabwe YouTube chart date", "chart_date", "", "date") +
+        field("Zimbabwe chart position", "rank", "", "number") +
+        '<p class="hint">Choose the final 100 in Eligible songs before publishing the shortlist.</p>',
+        fields => api("workspace/video-nominees/add", Object.fromEntries(fields)));
+      return;
+    }
     if (action === "show-new" || action === "show-edit" || action === "show-duplicate") {
       const source = showsCache.find((item) => item.id === Number(id));
       const edit = action === "show-edit";
@@ -1852,8 +1863,8 @@
       const show = showsCache.find((item) => item.id === selectedShowId);
       const annual = action === "publish-year" || show?.kind === "year_end";
       modal(
-        annual ? "Save December Top 50" : show?.kind === "legacy" ? "Save Saturday chart" : "Publish chart show",
-        field(annual ? "Publication date (December)" : "Chart broadcast date", "chart_date", "", "date") +
+        show?.video_line ? "Publish Video Top 50" : annual ? "Save December Top 50" : show?.kind === "legacy" ? "Save Saturday chart" : "Publish chart show",
+        field(show?.video_line ? "Final voting date (Zimbabwe time)" : annual ? "Publication date (December)" : "Chart broadcast date", "chart_date", "", "date") +
           (annual ? '<input type="hidden" name="size" value="50">' :
             show?.kind === "legacy"
               ? '<label class="field">Chart size<select name="size"><option>20</option><option>50</option><option>100</option></select></label>'

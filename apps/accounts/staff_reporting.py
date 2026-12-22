@@ -104,6 +104,8 @@ def coded_submission(model):
     )
     if model is RawVote:
         coded |= Q(receipt__submitted_code__gt="", receipt__chart_show_id=F("chart_show_id"))
+    # Video receipts identify their programme by the dedicated destination.
+    coded |= Q(station="video_top_50", chart_show__code="VIDEO50")
     return coded & ~Exists(original)
 
 

@@ -12,7 +12,7 @@ class WorkspaceSecurityMiddleware:
             from django.shortcuts import redirect
 
             return redirect("/accounts/login/?next=/admin/")
-        private = not request.path.startswith(("/webhook/", "/static/"))
+        private = request.path != "/video-top-50/" and not request.path.startswith(("/webhook/", "/static/"))
         if request.user.is_superuser and request.headers.get("X-AirVote-Show") and request.path_info.startswith("/api/workspace/eligibility"):
             from apps.accounts.workspace_api import PROGRAMME_ENDPOINTS, programme_response
             if request.path_info in PROGRAMME_ENDPOINTS:

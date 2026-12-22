@@ -528,6 +528,14 @@ def show_action(request, show):
                 show.kind,
                 show,
             )
+        elif show.station == "video_top_50":
+            from apps.dashboard.show_management import save_show_settings, serialize
+
+            data = serialize(show)
+            data.update(presenter_name=request.POST.get("presenter", "").strip(),
+                        campaign_start=request.POST.get("campaign_start"), campaign_end=request.POST.get("campaign_end"),
+                        is_enabled=request.POST.get("is_enabled") == "on")
+            save_show_settings(request, show.station, data)
         else:
             presenter = request.POST.get("presenter", "").strip()
             limit = int(request.POST.get("daily_limit", ""))

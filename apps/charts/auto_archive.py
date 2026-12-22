@@ -13,6 +13,9 @@ from apps.voting.pipeline import lock_station
 
 
 def queue_close(show, closed_at):
+    from apps.voting.video_countdown import STATION
+    if show.station == STATION:
+        return  # Super Admin publishes the final video countdown.
     # A midnight cutoff is exclusive, so the last voting day is the previous day.
     day = timezone.localdate(closed_at - timedelta(microseconds=1), ZoneInfo(settings.TIME_ZONE))
     annual = show.kind == "year_end"

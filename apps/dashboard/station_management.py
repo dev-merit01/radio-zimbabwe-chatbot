@@ -36,6 +36,9 @@ def _validated_name(raw):
 
 
 def _validated_number(raw, station_slug):
+    from apps.voting.video_countdown import NUMBER, STATION
+    if station_slug == STATION and str(raw).strip().removeprefix("+") != NUMBER:
+        raise ValueError("The video countdown uses WhatsApp 0719122204.")
     if raw in (None, ""):
         return None
     if not isinstance(raw, str):

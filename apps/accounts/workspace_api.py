@@ -39,8 +39,6 @@ def programme_response(request, get_response):
             source = "archives" if request.GET.get("archive") else "view_overview"
             if not permitted(request.user, source):
                 raise PermissionDenied
-        if right and not permitted(request.user, right):
-            raise PermissionDenied
         if "/eligibility" in request.path_info and not permitted(
             request.user, "view_eligible"
         ):
@@ -57,6 +55,10 @@ def programme_response(request, get_response):
         ):
             show = get_object_or_404(shows)
         else:
+            raise PermissionDenied
+        video_editor = (show.station == "video_top_50" and right in {"eligible", "publish_eligible"}
+                        and permitted(request.user, "shows"))
+        if right and not (video_editor or permitted(request.user, right)):
             raise PermissionDenied
         if method == "POST" and show.is_archived:
             raise PermissionDenied

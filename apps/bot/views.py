@@ -62,12 +62,18 @@ def bird_station_for_message(message):
     """
     from apps.accounts.models import BroadcastStation
 
+    from apps.voting.video_countdown import NUMBER, STATION
+    from apps.voting.channels import normalized_phone
+    recipient = message.get("to")
+    if isinstance(recipient, dict) and normalized_phone(recipient.get("phone_number")) == "+" + NUMBER:
+        return STATION if BroadcastStation.objects.filter(slug=STATION, bird_number=NUMBER).exists() else None
+
     routes = getattr(settings, "BIRD_NUMBER_STATION_MAP", {})
     if not isinstance(routes, dict):
         return None
     if not routes and not BroadcastStation.objects.filter(
         is_active=True, bird_number__isnull=False,
-    ).exists():
+    ).exclude(slug=STATION).exists():
         # Older single-station installations have no receiver routing at all.
         # Keep their previously supported default station behaviour.
         return getattr(settings, "BIRD_STATION", "")
@@ -91,7 +97,7 @@ def bird_station_for_message(message):
     # the default legacy station, even when the environment map is empty.
     if BroadcastStation.objects.filter(
         is_active=True, bird_number__isnull=False,
-    ).exists():
+    ).exclude(slug=STATION).exists():
         return None
     return getattr(settings, "BIRD_STATION", "")
 
@@ -191,6 +197,13 @@ def receive(request, provider):
         key = sender_block_key(provider, sender)
         if key and BlockedVotingPhone.objects.filter(pk=key).exists():
             return JsonResponse({"ok": True, "ignored": True})
+        from apps.voting.video_countdown import STATION, receive_video
+        if station == STATION:
+            from apps.voting.channels import normalized_phone
+            from apps.voting.video_countdown import NUMBER
+            if provider == "bird" and normalized_phone(message.get("to", {}).get("phone_number")) == "+" + NUMBER:
+                receive_video(message_id, key, text, timezone.now())
+            return JsonResponse({"ok": True})
         # Freeze the original routing decision on provider retries, even when
         # an administrator has since changed a code or voting period.
         if InboundEvent.objects.filter(

@@ -68,7 +68,7 @@ def station_admin_response(request, get_response):
     if role == Role.MANAGER and api:
         manager_reads = READ_PATHS - {"/api/workspace/administration"}
         manager_writes = {"vote_review", "vote_merge", "assign_unassigned", "dismiss_unassigned",
-                          "review_suspicious_vote", "manager_save_show", "manager_routing"}
+                          "review_suspicious_vote", "manager_save_show", "manager_routing", "video_nominee_add"}
         allowed = ((request.method == "GET" and path in manager_reads)
                    or (request.method == "POST" and route in manager_writes))
         if not allowed:
