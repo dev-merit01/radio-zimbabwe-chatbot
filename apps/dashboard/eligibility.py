@@ -273,11 +273,11 @@ def create_edition(request):
         )
         if created:
             from apps.voting.video_countdown import STATION
-            from apps.voting.models import VideoNominee
+            from apps.voting.video_countdown import ranked_video_ids
             if show.station == STATION:
                 EditionCandidate.objects.bulk_create([
                     EditionCandidate(edition=edition, song_id=pk)
-                    for pk in VideoNominee.objects.values_list("song_id", flat=True)
+                    for pk in ranked_video_ids()
                 ])
             ReviewAudit.objects.create(
                 station=show.station, actor=request.user, action="edition_created",
