@@ -23,14 +23,47 @@ class VideoCountdownTests(TestCase):
             voting_start=self.start.date(), voting_end=self.show.campaign_end.date(), status="locked",
         )
         self.nominees = list(VideoNominee.objects.select_related("song").order_by("pk"))
-        self.assertEqual(len(self.nominees), 100)
+        self.assertEqual(len(self.nominees), 200)
         EditionCandidate.objects.bulk_create([EditionCandidate(edition=self.edition, song_id=n.song_id)
                                              for n in self.nominees])
+
+    @override_settings(SECURE_SSL_REDIRECT=False)
+    def test_write_in_verification_and_daily_allowance(self):
+        from django.contrib.auth import get_user_model
+        from apps.voting.models import VideoDelivery
+
+        self.client.force_login(get_user_model().objects.create_superuser("reviewer", password="local-test"))
+        self.client.post("/accounts/switch-station/", {"station": STATION})
+        self.assertTrue(receive_video("write", "viewer", "Example Artist - New Video", self.start))
+        self.assertFalse(receive_video("retry", "viewer", "example artist — new video", self.start))
+        for i, nominee in enumerate(self.nominees[:4]):
+            self.assertTrue(receive_video(str(i), "viewer", nominee.song.canonical_name, self.start))
+        self.assertFalse(receive_video("sixth", "viewer", "Other Artist - Other Video", self.start))
+        delivery = VideoDelivery.objects.get(message_id="write")
+        vote = delivery.vote
+        self.assertEqual(vote.ai_status, "video_review")
+        self.assertEqual(sum(counts_for_show(self.show, self.start.date(), self.start.date()).values()), 4)
+        data = {"artist": "Example Artist", "title": "New Video", "credit": "Example Artist",
+                "video_url": "https://youtu.be/abcdefghijk", "released_on": "2025-06-01"}
+        url = "/api/workspace/video-nominees/add"
+        self.assertEqual(self.client.post(url, data, content_type="application/json").status_code, 400)
+        data["released_on"] = "2026-06-01"
+        self.assertEqual(self.client.post(url, data, content_type="application/json").status_code, 200)
+        target = VideoNominee.objects.get(youtube_id="abcdefghijk")
+        def review(action):
+            result = self.client.post(f"/api/votes/{vote.pk}/review", {"action": action, "target_song_id": target.song_id},
+                                      content_type="application/json", HTTP_X_AIRVOTE_STATION=STATION)
+            self.assertEqual(result.status_code, 200, result.content)
+        review("verify")
+        self.assertEqual(counts_for_show(self.show, self.start.date(), self.start.date())[target.song_id], 1)
+        self.assertEqual(self.edition.candidates.count(), 200)
+        review("reject")
+        self.assertNotIn(target.song_id, counts_for_show(self.show, self.start.date(), self.start.date()))
 
     def test_quota_and_retries_across_midnight(self):
         titles = [n.song.canonical_name for n in self.nominees[:6]]
         self.assertFalse(receive_video("early", "listener", titles[0], self.start - timedelta(seconds=1)))
-        self.assertFalse(receive_video("unknown", "listener", "Unknown - Song", self.start))
+        self.assertFalse(receive_video("unknown", "listener", "Malformed", self.start))
         self.assertFalse(receive_video("list", "listener", "\n".join(titles[:2]), self.start))
         self.assertTrue(receive_video("0", "listener", titles[0].upper().replace(" - ", "—"), self.start))
         self.assertFalse(receive_video("alias", "listener", titles[0], self.start))
@@ -130,6 +163,7 @@ class VideoCountdownSetupTests(TestCase):
         call_command("setup_video_countdown", verbosity=0)
         call_command("setup_video_countdown", verbosity=0)
         show = ChartShow.objects.get(station=STATION)
+        self.assertEqual(VideoNominee.objects.filter(featured=True, released_on__year=2026).count(), 200)
         self.assertFalse(show.is_enabled)
         self.client.force_login(get_user_model().objects.create_superuser("video-admin", password="local-test-password"))
         self.client.post("/accounts/switch-station/", {"station": STATION})
@@ -150,7 +184,7 @@ class VideoCountdownSetupTests(TestCase):
         self.assertTrue(show.accepts_at(timezone.now()))
         self.assertTrue(show.eligible_editions.filter(status="locked").exists())
         edition = post("eligibility/create", {"chart_show_id": show.pk, "chart_date": timezone.localdate(end).isoformat()})
-        self.assertEqual(edition["edition"]["candidate_count"], 100)
+        self.assertEqual(edition["edition"]["candidate_count"], 200)
         self.assertEqual(post("shows/save", {**config, "is_enabled": True})["show"]["is_enabled"], True)
         self.client.logout()
-        self.assertContains(self.client.get("/video-top-50/"), "Watch on YouTube", count=100)
+        self.assertContains(self.client.get("/video-top-50/"), "Watch on YouTube", count=200)

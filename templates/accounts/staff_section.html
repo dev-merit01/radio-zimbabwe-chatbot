@@ -8,6 +8,8 @@
 {% if merge_source %}{% include "accounts/staff_song_merge.html" %}{% endif %}
 {% if tab == "home" %}<p>No workspace sections have been enabled for this account.</p>
 {% elif tab == "catalogue" %}
+<nav class="catalogue-tabs" aria-label="Catalogue type"><a href="{% querystring collection=None page=None q=None %}" {% if not video_collection %}aria-current="page"{% endif %}>Music</a><a href="{% querystring collection='videos' page=None q=None %}" {% if video_collection %}aria-current="page"{% endif %}>Videos</a></nav>
+{% if video_collection %}{% include "video_collection.html" %}{% else %}
 {% if station_manager %}<p>Manage verified songs for {{ selected_station.name }}.</p>{% else %}<p>Verified songs are shared across your broadcaster’s stations. Each chart show chooses its own eligible songs.</p>{% endif %}
 {% if selected_station.pk == 'central_radio' %}{% if station_manager or request.user.is_superuser %}<a class="button secondary" href="{% url 'accounts:central_song_blocks' %}?station=central_radio">Block songs for Central Radio</a>{% endif %}{% endif %}
 {% include "accounts/catalogue_tools.html" %}
@@ -24,6 +26,7 @@
 {% include "accounts/staff_song_actions.html" %}</article>
 {% else %}<div class="station-row"><div><strong>{{ song.title }}</strong><small>{{ song.artist }} · Catalogue year {{ song.catalogue_year }}</small></div></div>{% endif %}
 {% empty %}<p>No verified songs match this selection.</p>{% endfor %}
+{% endif %}
 {% elif tab == "archives" %}
 <p>Chart editions are saved automatically when voting closes and outstanding vote checks are complete.</p>
 {% for chart in records %}<a class="station-row" href="{% querystring show=chart.chart_show_id archive=chart.pk tab='archives' page=None %}"><div><strong>{{ chart.chart_show.name }}</strong><small>{{ chart.week_start }} – {{ chart.week_end }}</small></div><span>{{ chart.total_votes }} votes</span></a>{% empty %}<p>No published editions for this selection.</p>{% endfor %}

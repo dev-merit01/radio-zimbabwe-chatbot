@@ -84,14 +84,31 @@ def review_vote(request, vote_id, merge=False):
         target = CleanedSong.objects.filter(station=station, pk=target_id).first()
         if target is None:
             return denied()
-        if target.status != "verified" or not allowed_in_edition(vote, target):
+        if target.status != "verified" or (station != "video_top_50" and not allowed_in_edition(vote, target)):
             return JsonResponse({"error": "The song is unavailable for this edition."}, status=409)
 
     original_key = vote.match_key
-    if not set_ballot_outcome(vote, target):
+    if station == "video_top_50":
+        from .models import VideoDelivery, VideoNominee
+        delivery = VideoDelivery.objects.filter(vote=vote).first()
+        if delivery is None:
+            return JsonResponse({"error": "No TV ballot receipt exists."}, status=409)
+        nominee = VideoNominee.objects.filter(song=target, released_on__year=2026).first() if target else None
+        if target and not nominee:
+            return JsonResponse({"error": "Register the official 2026 video before verifying this vote."}, status=409)
+        duplicate = nominee and VideoDelivery.objects.filter(
+            nominee=nominee, vote__chart_show=vote.chart_show, vote__vote_date=vote.vote_date,
+            vote__voter_fingerprint=vote.voter_fingerprint, vote__ai_status="approved",
+        ).exclude(pk=delivery.pk).exists()
+        delivery.nominee = nominee
+        delivery.save(update_fields=["nominee"])
+        vote.ai_status = ("duplicate" if duplicate else "approved") if nominee else "rejected"
+        vote.save(update_fields=["ai_status"])
+    elif not set_ballot_outcome(vote, target):
         return JsonResponse({"error": "The historical tally needs reconciliation."}, status=409)
     from .ballot_learning import remember_decision
-    remember_decision(vote, target)
+    if station != "video_top_50":
+        remember_decision(vote, target)
     ReviewAudit.objects.create(station=station, actor=request.user, action=f"vote_{action}",
                                details={"vote_id": vote.pk, "previous_key": original_key,
                                         "target_song_id": target.pk if target else None, "status": vote.ai_status})

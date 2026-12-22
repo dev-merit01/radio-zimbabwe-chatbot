@@ -68,7 +68,7 @@ const assert = require('node:assert/strict');
   await manager.getByRole("button", {name:"Dismiss vote", exact:true}).click();
   await manager.getByText("Flagged vote dismissed.", {exact:true}).waitFor();
   await manager.setViewportSize({width:390, height:740});
-  for (const [tab, heading] of Object.entries({overview:"Overview", shows:"Chart shows", eligibility:"Eligible songs", incoming:"Incoming votes", review:"Review queue", catalogue:"Song catalogue", archives:"Chart archives"})) {
+  for (const [tab, heading] of Object.entries({overview:"Overview", shows:"Chart shows", eligibility:"Eligible songs", incoming:"Incoming votes", review:"Review queue", catalogue:"Catalogue", archives:"Chart archives"})) {
     await manager.getByRole("button", {name:"Toggle navigation", exact:true}).click();
     await manager.locator('nav [data-workspace-page="' + tab + '"]').click();
     await manager.getByRole("heading", {name:heading, level:1, exact:true}).waitFor();
@@ -111,7 +111,7 @@ const assert = require('node:assert/strict');
   await scoped.getByRole("button", {name:"Admin control",exact:true}).click();
   await scoped.getByText("Station controls", {exact:true}).waitFor();
   assert.equal(await scoped.getByText(/vote multiplier|AI matching intelligence/i).count(), 0);
-  await scoped.getByRole("button", {name:"Song catalogue",exact:true}).click();
+  await scoped.getByRole("button", {name:"Catalogue",exact:true}).click();
   await scoped.getByRole("button", {name:"Add song",exact:true}).waitFor();
   await scoped.getByRole("link", {name:"Import Excel",exact:true}).click();
   await scoped.getByRole("button", {name:"Preview songs",exact:true}).waitFor();

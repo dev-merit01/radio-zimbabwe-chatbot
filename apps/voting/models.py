@@ -411,6 +411,7 @@ class RawVote(models.Model):
             ("awaiting", "Awaiting AI"),
             ("approved", "AI/reviewer approved"),
             ("review", "Needs human review"),
+            ("video_review", "Verify video release"),
             ("duplicate", "Repeat vote excluded"),
             ("rejected", "Reviewer rejected"),
         ],
@@ -1460,11 +1461,13 @@ class EditionScoreAdjustment(models.Model):
 
 
 class VideoNominee(models.Model):
+    released_on = models.DateField(null=True, blank=True)
+    featured = models.BooleanField(default=False)
     song = models.OneToOneField(CleanedSong, on_delete=models.PROTECT, related_name="video_nominee")
     youtube_id = models.CharField(max_length=11, unique=True)
     credited_artist = models.CharField(max_length=256)
-    chart_date = models.DateField()
-    chart_rank = models.PositiveSmallIntegerField()
+    chart_date = models.DateField(null=True, blank=True)
+    chart_rank = models.PositiveSmallIntegerField(null=True, blank=True)
 
 
 class VideoDelivery(models.Model):

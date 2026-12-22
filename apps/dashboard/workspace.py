@@ -227,6 +227,12 @@ def songs(request):
         if status in {"pending", "rejected"}:
             return JsonResponse({"error": "Catalogue review is restricted to administrators."}, status=403)
         qs = qs.filter(status="verified")
+    if station == "video_top_50" and request.GET.get("collection") == "music":
+        from apps.licensing.models import CompanyStation
+        from apps.voting.shared_catalogue import directory_for
+        owners = CompanyStation.objects.filter(station_slug=station).values("company_id")
+        peers = CompanyStation.objects.filter(company_id__in=owners).exclude(station_slug=station)
+        qs = directory_for(peers.values_list("station_slug", flat=True))
     if status == "pending":
         qs = review_songs([station])
     elif status in {"verified", "rejected"}:
@@ -328,6 +334,9 @@ def incoming(request):
         .order_by("-created_at", "-id")
     )
     q = request.GET.get("q", "").strip()[:100]
+    write_ins = station == "video_top_50" and request.GET.get("write_ins") == "1"
+    if write_ins:
+        qs = qs.filter(ai_status="video_review")
     if q:
         qs = qs.filter(raw_input__icontains=q)
     p, meta = page(request, qs)
@@ -336,6 +345,8 @@ def incoming(request):
     submissions = InboundEvent.objects.filter(
         station=station, chart_show=show,
     )
+    if write_ins:
+        submissions = submissions.filter(recorded_vote__ai_status="video_review")
     if q:
         submissions = submissions.filter(text__icontains=q)
     return JsonResponse(

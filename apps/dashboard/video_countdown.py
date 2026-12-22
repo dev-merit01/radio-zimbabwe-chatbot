@@ -19,14 +19,19 @@ from .workspace import api_access
 
 @require_GET
 def shortlist(request):
+    return render(request, "video_collection.html" if request.GET.get("view") == "collection"
+                  else "video_shortlist.html", shortlist_context())
+
+
+def shortlist_context():
     edition = EligibleEdition.objects.filter(station=STATION, chart_show__code=CODE,
                                             status="locked").select_related("chart_show").first()
-    videos = VideoNominee.objects.filter(song__candidate_editions__edition=edition).select_related("song"
-             ).order_by("-chart_date", "chart_rank", "youtube_id") if edition else []
-    return render(request, "video_shortlist.html", {
+    videos = VideoNominee.objects.filter(song__candidate_editions__edition=edition, released_on__year=2026).select_related("song"
+             ).order_by("-released_on", "song__artist", "youtube_id") if edition else []
+    return {
         "videos": videos, "edition": edition,
         "accepting": edition and edition.chart_show.accepts_at(timezone.now()),
-    })
+    }
 
 
 @require_POST
@@ -42,21 +47,21 @@ def add_nominee(request):
                          str(data.get("video_url", "")).strip(), re.ASCII)
     if not match:
         raise ValueError("Use a YouTube watch or youtu.be link.")
-    chart_day = date.fromisoformat(str(data.get("chart_date", "")))
-    rank = int(data.get("rank", 0))
-    if chart_day > timezone.localdate() or not 1 <= rank <= 100:
-        raise ValueError("Enter a past or current chart date and rank from 1 to 100.")
+    released = date.fromisoformat(str(data.get("released_on", "")))
+    if released.year != 2026 or released > timezone.localdate():
+        raise ValueError("Choose the official video's 2026 release date.")
     with transaction.atomic():
         lock_station(STATION)
-        show = ChartShow.objects.get(station=STATION, code=CODE)
-        if show.eligible_editions.filter(status="locked").exists():
-            raise ValueError("The published video shortlist is locked.")
+        if VideoNominee.objects.filter(youtube_id=match[1]).exists():
+            raise ValueError("This video is already registered.")
         song, _ = CleanedSong.objects.get_or_create(station=STATION, canonical_name=f"{artist} - {title}",
                                                    defaults={"artist": artist, "title": title, "status": "verified"})
         if song.status != "verified":
             raise ValueError("Verify the existing catalogue entry before adding its video.")
+        if VideoNominee.objects.filter(song=song).exists():
+            raise ValueError("This recording already has a registered video.")
         nominee = VideoNominee.objects.create(song=song, youtube_id=match[1], credited_artist=credit,
-                                             chart_date=chart_day, chart_rank=rank)
+                                             released_on=released)
         ReviewAudit.objects.create(station=STATION, actor=request.user, action="video_nominee_added",
                                    details={"nominee_id": nominee.pk, "credited_artist": credit})
     return JsonResponse({"ok": True})

@@ -212,7 +212,7 @@ def save_show_settings(request, station, data):
             if not show or code != CODE or kind != "year_end" or mode != "campaign" or size != 50 or limit != 5:
                 raise ValueError("Use the existing Video Top 50 with five daily votes and campaign dates.")
             if enabled and not show.eligible_editions.filter(status="locked").exists():
-                raise ValueError("Save campaign dates, then publish the 100-video shortlist before enabling voting.")
+                raise ValueError("Save campaign dates, then publish the 200-video shortlist before enabling voting.")
             if closing_video:
                 end = timezone.now()
         if show and (show.kind == "legacy" or show.is_archived):

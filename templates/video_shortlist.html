@@ -1,10 +1,7 @@
-<!doctype html>
+{% load static %}<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ZBC TOP 50 · AirVote</title>
-<style>
-body{font:1rem/1.55 system-ui,sans-serif;color:#16291f;background:#f4f7f2;margin:0}main{max-width:48rem;margin:auto;padding:2rem 1rem}header{background:#164b36;color:white;padding:1rem 1.5rem;border-radius:1rem}h1{line-height:1.15}ul{list-style:none;padding:0}li{padding:.8rem 0;border-bottom:1px solid #c7d3c9}a{color:#165943}strong{display:block}
-</style></head><body><main><header><h1>ZBC TOP 50</h1>
-{% if edition %}<p>{% if accepting %}Voting is open.{% else %}Voting is closed.{% endif %}
-Send <b>Artist - Song Title</b> to <b>0719122204</b> on WhatsApp. Send one video per message, up to five different videos per day. Your allowance resets at midnight Zimbabwe time. Voting is silent.</p>
-{% else %}<p>The official shortlist will appear here once published.</p>{% endif %}</header>
-{% if edition %}<h2>Official shortlist</h2><ul>{% for video in videos %}<li><strong>{{ video.song.canonical_name }}</strong><a href="https://www.youtube.com/watch?v={{ video.youtube_id }}">Watch on YouTube</a></li>{% endfor %}</ul>{% endif %}</main></body></html>
+<title>ZBC TOP 50 · Video catalogue</title><link rel="stylesheet" href="{% static 'workspace/catalogue.css' %}"><script defer src="{% static 'workspace/catalogue.js' %}"></script>
+<style>body{font:1rem/1.5 system-ui,sans-serif;color:#183b30;background:#f4f7f5;margin:0}main{max-width:70rem;margin:auto;padding:clamp(16px,4vw,48px)}.intro{margin-bottom:1.4rem}.intro img{width:72px;height:auto}.intro h1{margin:.4rem 0}.intro p{max-width:65ch}</style></head>
+<body><main><header class="intro"><img src="{% static 'images/zbc.jpg' %}" alt="ZBC"><h1>ZBC TOP 50</h1>
+{% if edition %}<p>{% if accepting %}Voting is open.{% else %}Voting is closed.{% endif %} Send <b>Artist - Song Title</b> to <b>0719122204</b> on WhatsApp. Send one video per message, up to five different videos per day. You can also vote for an unlisted Zimbabwean video released in 2026. It counts after verification.</p>{% endif %}</header>
+{% include "video_collection.html" %}</main></body></html>

@@ -368,10 +368,13 @@ def section_records(request, scope, tab):
             .order_by("-chart_date", "-pk")
         )
     elif tab == "catalogue":
+        if request.GET.get("collection") == "videos":
+            from apps.dashboard.video_countdown import shortlist_context
+            return {"video_collection": True, **shortlist_context()}
         stations = scope["station_options"]
         if scope["selected_station"]:
             stations = stations.filter(pk=scope["selected_station"].pk)
-        if scope["station_manager"]:
+        if scope["station_manager"] and scope["selected_station"].pk != "video_top_50":
             records = CleanedSong.objects.filter(station__in=stations.values("pk"), status="verified")
         else:
             records = scoped_catalogue(stations.values_list("pk", flat=True))
