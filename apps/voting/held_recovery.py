@@ -34,13 +34,13 @@ def assess(row, show, index):
 
 
 @transaction.atomic
-def recover(pk, show, index, actor=None):
+def recover(pk, show, index, actor=None, *, assessor=assess):
     lock_station(STATION)
     row = UnassignedVote.objects.select_for_update().filter(pk=pk, station=STATION, state="pending").first()
     if not row:
         return "already_handled"
     show.refresh_from_db()
-    status, match = assess(row, show, index)
+    status, match = assessor(row, show, index)
     if status != "strong_match":
         return status
     identity = dict(provider=row.provider, station=STATION, message_id=row.message_id)
@@ -66,7 +66,7 @@ def recover(pk, show, index, actor=None):
         event.delete()
         return "outside_edition"
     prior, reason = decision_for(ballot)
-    if (prior and prior.target_id != song.pk) or reason == "conflicting_review_decisions":
+    if (prior and prior.target_id != song.pk) or reason.startswith("conflicting_"):
         event.delete()
         return "review"
     channel = vote_source(row.provider)

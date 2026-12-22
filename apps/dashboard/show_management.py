@@ -654,6 +654,16 @@ def recover_held_batch(request):
     if type(apply) is not bool:
         raise ValueError("Invalid recovery mode.")
     rows = UnassignedVote.objects.filter(station=STATION, state="pending")
+    show = target_show()
+    assessor = assess
+    if data.get("suggestions_only"):
+        from apps.voting.held_followup import review_suggestion
+        first = ReviewAudit.objects.filter(station=STATION, action="held_vote_recovery",
+            details__chart_show_id=show.pk).order_by("pk").first()
+        if first is None:
+            raise ValueError("Run initial recovery first.")
+        rows = rows.filter(created_at__lte=first.created_at)
+        assessor = review_suggestion
     end = data.get("through_id")
     if end is None and not apply:
         end = rows.aggregate(last=Max("pk"))["last"] or 0
@@ -667,12 +677,27 @@ def recover_held_batch(request):
         moment = datetime.fromisoformat(cursor[0])
         rows = rows.filter(Q(received_at__gt=moment) | Q(received_at=moment, pk__gt=cursor[1]))
     page = list(rows.order_by("received_at", "pk")[:41])
-    show, index = target_show(), catalogue_index()
+    index = catalogue_index()
     counts = Counter()
     for row in page[:40]:
-        status, _ = assess(row, show, index)
+        status, _ = assessor(row, show, index)
         if status == "strong_match" and apply:
-            status = recover(row.pk, show, index, request.user)
+            status = recover(row.pk, show, index, request.user, assessor=assessor)
         counts[status] += 1
     return JsonResponse({"counts": counts, "through_id": end,
                          "cursor": [page[39].received_at.isoformat(), page[39].pk] if len(page) > 40 else None})
+
+
+@require_GET
+@api_access("admin", station_admin_right="review")
+def recovery_count_audit(request):
+    from django.db import connection
+    from apps.voting.held_followup import count_audit
+    from apps.voting.held_recovery import STATION, target_show
+    if get_active_station(request) != STATION or not request.user.is_superuser:
+        return JsonResponse({"error": "Radio Zimbabwe administrator access required."}, status=403)
+    with transaction.atomic():
+        if connection.vendor == "postgresql":
+            with connection.cursor() as cursor:
+                cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        return JsonResponse(count_audit(target_show()))
