@@ -78,3 +78,36 @@ def receive_video(message_id, sender_key, text, received_at):
     delivery.nominee = nominee
     delivery.save(update_fields=["vote", "nominee"])
     return True
+
+
+def ranked_video_ids():
+    return VideoNominee.objects.filter(song__station=STATION, song__status="verified").exclude(
+        credited_artist=""
+    ).order_by("-chart_date", "chart_rank", "youtube_id").values_list("song_id", flat=True)[:100]
+
+
+def publish_campaign_shortlist(show, actor):
+    """Called under the show settings transaction and station lock."""
+    from apps.charts.periods import campaign_local_dates
+    from apps.voting.models import EditionCandidate, EligibleEdition, ReviewAudit
+
+    first, last = campaign_local_dates(show)
+    edition, created = EligibleEdition.objects.get_or_create(
+        chart_show=show, station=STATION, chart_date=last,
+        defaults={"voting_start": first, "voting_end": last, "prepared_by": actor},
+    )
+    if created:
+        EditionCandidate.objects.bulk_create([
+            EditionCandidate(edition=edition, song_id=pk) for pk in ranked_video_ids()
+        ])
+    candidates = edition.candidates
+    if (candidates.count() != 100 or candidates.exclude(song__station=STATION, song__status="verified").exists()
+            or candidates.filter(song__video_nominee__isnull=True).exists()):
+        raise ValueError("The shortlist needs 100 verified Zimbabwean music videos before voting can open.")
+    edition.voting_start, edition.voting_end = first, last
+    edition.status = "locked"
+    edition.approved_at = timezone.now()
+    edition.approved_by = actor
+    edition.save()
+    ReviewAudit.objects.create(station=STATION, actor=actor, action="edition_published",
+                               details={"edition_id": edition.pk, "show_id": show.pk, "candidate_count": 100})
