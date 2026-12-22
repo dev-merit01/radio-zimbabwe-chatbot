@@ -1,0 +1,7 @@
+<section class="video-collection" data-video-collection>
+<header><div><h2>Video catalogue</h2><p>ZBC Top 50 · 2026 releases</p></div><span data-result-count aria-live="polite">{{ videos|length }} videos</span></header>
+{% if videos %}<label class="video-search">Search videos<input type="search" placeholder="Artist or video title" data-video-search></label>
+<ul class="video-grid">{% for video in videos %}<li><div><strong>{{ video.song.title }}</strong><span>{{ video.song.artist }}</span><small>{{ video.released_on|date:"j M Y" }}</small></div><a href="https://www.youtube.com/watch?v={{ video.youtube_id }}" target="_blank" rel="noopener" aria-label="Watch {{ video.song.canonical_name }} on YouTube">Watch on YouTube</a></li>{% endfor %}</ul>
+<p data-video-empty hidden>No videos match your search.</p>
+{% else %}<p>The shortlist will appear when published.</p>{% endif %}
+</section>

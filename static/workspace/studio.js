@@ -32,6 +32,12 @@
   let liveSearchTimer, eligibleSearchTimer, proposalSearchTimer;
   let eligibleSearchSequence = 0, proposalSearchSequence = 0;
   let catalogueYear = "";
+  let writeInsOnly = false;
+  let catalogueCollection = new URLSearchParams(location.search).get("collection") === "videos" ? "videos" : "music";
+  const catalogueTabs = () => '<nav class="catalogue-tabs" aria-label="Catalogue type">' +
+    [["music", "Music"], ["videos", "Videos"]].map(([key, label]) =>
+      '<button type="button" data-collection="' + key + '"' + (key === catalogueCollection ? ' aria-current="page"' : '') + '>' + label + '</button>'
+    ).join("") + '</nav>';
   let unassignedPage = 1;
   let recoveryRunning = false;
   let recoveryPreview = null;
@@ -96,7 +102,7 @@
     stations: "Manage stations",
     incoming: "Incoming votes",
     review: "Review queue",
-    catalogue: "Song catalogue",
+    catalogue: "Catalogue",
     archives: "Chart archives",
     activity: "Activity log",
     connections: "Connections",
@@ -368,16 +374,22 @@
               (overview.pending_songs === 1 ? " song to review</h3>" : " songs to review</h3>") +
               '<p>Check new entries before they appear on the chart.</p><button class="button secondary" data-page="review">Open review queue</button></section>'
             : '') + '</aside></div>';
+      } else if (page === "catalogue" && catalogueCollection === "videos") {
+        const response = await fetch("/video-top-50/?view=collection", {signal: reader.signal});
+        if (!response.ok) throw new Error("The video catalogue could not load.");
+        html = catalogueTabs() + (overview.station === "video_top_50" && (permissions.is_admin || stationAdmin || managerStudio)
+          ? '<div class="workspace-tools">' + btn("Register a write-in video", "video-nominee", selectedShowId) + '</div>' : "") + await response.text();
       } else if (["review", "catalogue", "incoming"].includes(page)) {
         const incoming = page === "incoming";
         const d = await read(
-          `workspace/${incoming ? "incoming" : "songs"}?status=${page === "review" ? "pending" : "all"}&page=${pagination}&q=${encodeURIComponent(query)}${page === "catalogue" ? "&years=1&year=" + encodeURIComponent(catalogueYear) : ""}${incoming ? "&show_id=" + selectedShowId : ""}`,
+          `workspace/${incoming ? "incoming" : "songs"}?status=${page === "review" ? "pending" : "all"}&page=${pagination}&q=${encodeURIComponent(query)}${page === "catalogue" ? "&collection=music&years=1&year=" + encodeURIComponent(catalogueYear) : ""}${incoming ? "&show_id=" + selectedShowId + (writeInsOnly ? "&write_ins=1" : "") : ""}`,
         );
+        const musicReadOnly = page === "catalogue" && overview.station === "video_top_50";
         const cardLayout = stationAdmin && page === "review";
         const rows = cardLayout ? d.items.map(song => pendingSongCard(song, permissions.can_review)) : d.items.map((r) =>
           incoming
-            ? `<tr><td>${esc(r.text)}</td><td><strong>${esc(r.source_label || r.source || r.channel)}</strong></td><td>${esc(r.listener)}</td><td>${esc(new Date(r.received_at).toLocaleString())}</td>${permissions.can_review ? '<td><div class="row-actions vote-actions">' + btn("Edit", "vote-edit", r.id) + btn("Verify", "vote-verify", r.id) + btn("Reject", "vote-reject", r.id) + btn("Merge", "vote-merge", r.id) + '</div></td>' : ""}</tr>`
-            : `<tr><td><strong>${esc(r.title)}</strong><br>${esc(r.artist)}<br><small>Song ID: ${r.id} · Catalogue year ${esc(r.catalogue_year)}</small></td>${permissions.can_review ? `<td>${num(r.votes)}</td>` : ''}<td>${esc(r.status)}</td>${permissions.can_review ? `<td><div class="row-actions">${btn("Edit", "edit", r.id) + (r.status === "verified" ? "" : btn("Verify", "verified", r.id)) + btn("Reject", "rejected", r.id) + btn("Merge", "merge", r.id)}</div></td>` : ''}</tr>`,
+            ? `<tr><td>${esc(r.text)}${r.verification_status === "video_review" ? "<br><small>Write-in · needs video verification</small>" : ""}</td><td><strong>${esc(r.source_label || r.source || r.channel)}</strong></td><td>${esc(r.listener)}</td><td>${esc(new Date(r.received_at).toLocaleString())}</td>${permissions.can_review ? '<td><div class="row-actions vote-actions">' + btn("Edit", "vote-edit", r.id) + btn("Verify", "vote-verify", r.id) + btn("Reject", "vote-reject", r.id) + btn("Merge", "vote-merge", r.id) + '</div></td>' : ""}</tr>`
+            : `<tr><td><strong>${esc(r.title)}</strong><br>${esc(r.artist)}<br><small>Song ID: ${r.id} · Catalogue year ${esc(r.catalogue_year)}</small></td>${permissions.can_review && !musicReadOnly ? `<td>${num(r.votes)}</td>` : ''}<td>${esc(r.status)}</td>${permissions.can_review && !musicReadOnly ? `<td><div class="row-actions">${btn("Edit", "edit", r.id) + (r.status === "verified" ? "" : btn("Verify", "verified", r.id)) + btn("Reject", "rejected", r.id) + btn("Merge", "merge", r.id)}</div></td>` : ''}</tr>`,
         );
         html = panel(
           incoming
@@ -387,25 +399,27 @@
               : "Song catalogue",
           (page === "review" && overview.station === "radio_zimbabwe"
             ? '<p class="hint">AirVote automatically rechecks pending songs every 10 minutes.</p>' : "") +
+          (incoming && overview.station === "video_top_50" ? '<label class="toolbar"><input type="checkbox" id="write-ins-only"' + (writeInsOnly ? " checked" : "") + '> Awaiting video verification</label>' : "") +
           search() +
             (page === "catalogue" ? `<label class="toolbar">Catalogue year <select id="catalogue-year"><option value="">All years</option>${d.years.map(year => `<option ${String(year) === catalogueYear ? "selected" : ""}>${esc(year)}</option>`).join("")}</select></label>` : "") +
             (cardLayout && rows.length ? `<div class="pending-song-grid admin-pending-songs">${rows.join("")}</div>` : rows.length
               ? table(
                   incoming
-                    ? ["Vote", "Source", "Listener", "Received", ...(permissions.can_review ? ["Actions"] : [])]
-                    : ["Song", ...(permissions.can_review ? ["All-time mapped votes"] : []),
-                       "Status", ...(permissions.can_review ? ["Actions"] : [])],
+                    ? ["Vote", "Source", "Listener", "Received", ...(permissions.can_review && !musicReadOnly ? ["Actions"] : [])]
+                    : ["Song", ...(permissions.can_review && !musicReadOnly ? ["All-time mapped votes"] : []),
+                       "Status", ...(permissions.can_review && !musicReadOnly ? ["Actions"] : [])],
                   rows,
                   true,
                 )
               : empty) +
             pager(d),
           incoming && permissions.can_record_vote ? btn("Record vote", "record-vote") :
-          !incoming && permissions.can_add ? '<div class="row-actions">' + btn("Add song", "add") +
+          !incoming && permissions.can_add && !musicReadOnly ? '<div class="row-actions">' + btn("Add song", "add") +
             (page === "catalogue" ? ` <a class="button secondary" href="${stationAdmin ? "/accounts/staff/catalogue/?" : "/accounts/staff/?tab=catalogue&amp;"}station=${encodeURIComponent(overview.station)}&amp;tool=import#import-songs">Import Excel</a>` : "") +
             (page === "catalogue" && overview.station === "central_radio" && (permissions.is_admin || stationAdmin || managerStudio)
             ? '<a class="button secondary" href="/accounts/staff/catalogue/blocks/?station=central_radio">Block songs for Central Radio</a>' : "") + '</div>' : "",
         );
+        if (page === "catalogue") html = catalogueTabs() + html;
         window.studioSongs = d.items;
         if (incoming) {
           const channels = await read(
@@ -1102,7 +1116,7 @@
         $("modal").open;
       if (
         !document.hidden &&
-        !editing &&
+        !editing && !(page === "catalogue" && catalogueCollection === "videos") &&
         !document.querySelector("#chart-options[data-editing]") &&
         !$("station-dialog").open
       )
@@ -1187,7 +1201,7 @@
         "Received votes, verified results and songs waiting for review.",
       incoming: "Listener submissions in the order they reached your station.",
       review: "Check artist names and titles before approving chart entries.",
-      catalogue: "Manage the music catalogue shared across your broadcaster’s stations.",
+      catalogue: "Browse music and ZBC Top 50 videos.",
       archives: "Editions are saved automatically when voting closes and outstanding vote checks are complete.",
       shows: "Programmes, voting codes, schedules and per-show settings.",
       stations: "Create stations, connect WhatsApp numbers and manage station settings.",
@@ -1407,6 +1421,14 @@
     confirm_live_code_change: fields.has("confirm_live_code_change"),
   });
   document.addEventListener("click", async (e) => {
+    const collection = e.target.closest("[data-collection]");
+    if (collection) {
+      catalogueCollection = collection.dataset.collection;
+      pagination = 1;
+      query = "";
+      render();
+      return;
+    }
     const nav = e.target.closest("[data-page]");
     if (nav) {
       navigate(nav.dataset.page);
@@ -1630,9 +1652,8 @@
       modal("Add a video to the catalogue",
         field("Artist, including featured credits", "artist") + field("Song title", "title") +
         field("Credited Zimbabwean artist", "credit") + field("YouTube video link", "video_url") +
-        field("Zimbabwe YouTube chart date", "chart_date", "", "date") +
-        field("Zimbabwe chart position", "rank", "", "number") +
-        '<p class="hint">Choose the final 100 in Eligible songs before publishing the shortlist.</p>',
+        field("Official YouTube release date", "released_on", "", "date") +
+        '<p class="hint">Confirm the credited Zimbabwean artist and the 2026 release on the official video. You can then verify its write-in votes in Incoming votes.</p>',
         fields => api("workspace/video-nominees/add", Object.fromEntries(fields)));
       return;
     }
@@ -1981,6 +2002,12 @@
     }
     if (e.target.id === "overview-period") {
       reportPeriod = e.target.value;
+      render();
+      return;
+    }
+    if (e.target.id === "write-ins-only") {
+      writeInsOnly = e.target.checked;
+      pagination = 1;
       render();
       return;
     }

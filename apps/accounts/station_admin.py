@@ -18,12 +18,13 @@ READ_PATHS = {
     "/api/chart/today", "/api/chart/archives", "/api/workspace/administration",
 }
 WRITE_ROUTES = {
+    "video_nominee_add": "POST",
     "song_add": "POST", "song_review": "POST", "vote_merge": "POST", "vote_review": "POST", "staff_create": "POST",
     "assign_unassigned": "POST", "dismiss_unassigned": "POST", "review_suspicious_vote": "POST",
     "staff_deactivate": "PUT", "staff_update": "PUT",
 }
 SHELL_PATHS = {"/accounts/staff/catalogue/blocks/", "/", "/accounts/staff/catalogue/", "/accounts/staff/accounts/", "/accounts/profile/"}
-UNSCOPED_PATHS = {"/accounts/logout/", "/accounts/login/", "/api/desktop/status",
+UNSCOPED_PATHS = {"/video-top-50/", "/accounts/logout/", "/accounts/login/", "/api/desktop/status",
                   "/api/desktop/release", "/healthz/"}
 
 

@@ -46,7 +46,8 @@ def show_totals(show, start, end, *, closed_at=None):
     from apps.voting.video_countdown import STATION
     from apps.voting.models import VideoDelivery
     if show.station == STATION:
-        ballots = VideoDelivery.objects.filter(vote__chart_show=show, vote__vote_date__range=(start, end))
+        ballots = VideoDelivery.objects.filter(vote__chart_show=show, vote__ai_status="approved", nominee__isnull=False,
+                                              vote__vote_date__range=(start, end))
         if closed_at:
             ballots = ballots.filter(vote__receipt__received_at__lt=closed_at)
         return dict(ballots.values("nominee__song_id").annotate(n=Count("pk")).values_list("nominee__song_id", "n")), {}
@@ -130,7 +131,8 @@ def ranked_songs(show, start, end, limit=50, *, counts=None, bonuses=None, multi
     from apps.voting.video_countdown import STATION
     if show.station == STATION:
         from apps.voting.models import VideoDelivery
-        supporters = dict(VideoDelivery.objects.filter(vote__chart_show=show, vote__vote_date__range=(start, end))
+        supporters = dict(VideoDelivery.objects.filter(vote__chart_show=show, vote__ai_status="approved", nominee__isnull=False,
+                                              vote__vote_date__range=(start, end))
                           .values("nominee__song_id").annotate(n=Count("vote__voter_fingerprint", distinct=True))
                           .values_list("nominee__song_id", "n"))
         return sorted(((song, counts[song.pk]) for song in songs),

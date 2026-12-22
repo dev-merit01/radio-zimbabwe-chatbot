@@ -444,9 +444,9 @@ def submit_edition(request):
             )
         from apps.voting.video_countdown import STATION
         if station == STATION and (
-            edition.candidates.count() != 100 or edition.candidates.filter(song__video_nominee__isnull=True).exists()
+            edition.candidates.count() != 200 or edition.candidates.exclude(song__video_nominee__released_on__year=2026).exists()
         ):
-            raise ValueError("The countdown needs 100 eligible Zimbabwean music videos.")
+            raise ValueError("The countdown needs 200 eligible Zimbabwean music videos.")
         if not edition.candidates.exists():
             raise ValueError("Add at least one verified catalogue song before publishing.")
         if edition.candidates.exclude(

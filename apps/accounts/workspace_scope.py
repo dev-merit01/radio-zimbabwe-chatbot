@@ -16,7 +16,7 @@ SECTIONS = (
     ("eligibility", "Eligible songs", "check", "view_eligible"),
     ("incoming", "Incoming votes", "wave", "incoming"),
     ("review", "Review queue", "review", "view_review"),
-    ("catalogue", "Song catalogue", "music", "catalogue"),
+    ("catalogue", "Catalogue", "music", "catalogue"),
     ("archives", "Chart archives", "folder", "archives"),
 )
 
@@ -104,8 +104,8 @@ def scoped_catalogue(stations):
     from apps.licensing.models import CompanyStation
 
     selected = list(stations)
-    if len(selected) == 1:
+    if len(selected) == 1 and selected[0] != "video_top_50":
         return directory_for(catalogue_stations(selected[0]), preferred=selected[0])
     owners = CompanyStation.objects.filter(station_slug__in=selected).values("company_id")
     peers = CompanyStation.objects.filter(company_id__in=owners).values_list("station_slug", flat=True)
-    return directory_for(set(selected).union(peers))
+    return directory_for(set(selected).union(peers) - {"video_top_50"})

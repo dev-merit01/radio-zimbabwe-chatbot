@@ -12,6 +12,6 @@
     start.required = end.required = true;
     form.querySelector('[name="name"]').readOnly = true;
     form.querySelector(".show-form-help").textContent =
-      "Save with voting enabled to publish the 100-video shortlist. If the start time has passed, voting opens immediately. A future start opens automatically at that time.";
+      "Save with voting enabled to publish the 200-video shortlist. If the start time has passed, voting opens immediately. A future start opens automatically at that time.";
   }).observe(content, {childList: true, subtree: true});
 })();
