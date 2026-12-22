@@ -7,9 +7,12 @@ from .models import CleanedSong, StationRecordingRedirect
 
 
 def catalogue_stations(station):
+    from .video_countdown import STATION
+    if station == STATION:
+        return {station}
     owners = CompanyStation.objects.filter(station_slug=station).values("company_id")
     peers = CompanyStation.objects.filter(company_id__in=owners).values_list("station_slug", flat=True)
-    return {station, *peers}
+    return {station, *peers} - {STATION}
 
 
 def available_songs(station):

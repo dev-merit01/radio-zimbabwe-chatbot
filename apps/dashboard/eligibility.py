@@ -42,6 +42,9 @@ def _catalogue(request, station):
 
 def _permitted(request, privilege="eligible"):
     from apps.accounts.staff_policy import access_for, permitted
+    if (getattr(request, "admin_station", None) == "video_top_50" or
+            getattr(getattr(request, "workspace_show", None), "station", None) == "video_top_50"):
+        return permitted(request.user, "shows") or permitted(request.user, privilege)
     return (request.user.is_superuser or
             bool(request_presenter_show(request)) and
             (not access_for(request.user) or permitted(request.user, privilege)))
@@ -74,7 +77,8 @@ def _edition_window(show, chart_date):
             raise ValueError("Chart date must match the programme's broadcast day.")
         return chart_date - timedelta(days=6), chart_date
     if show.kind == "year_end":
-        if chart_date.month != 12 or not show.campaign_start or not show.campaign_end:
+        from apps.voting.video_countdown import STATION
+        if (show.station != STATION and chart_date.month != 12) or not show.campaign_start or not show.campaign_end:
             raise ValueError("End-of-year shows require December and a configured campaign.")
         start, end = campaign_local_dates(show)
         if not start <= chart_date <= end:
@@ -99,7 +103,7 @@ def _next_edition_date(show):
         return proposed
     if show.kind == "year_end" and show.campaign_start and show.campaign_end:
         start, end = campaign_local_dates(show)
-        if end and end > today:
+        if end and end >= today:
             return end
     return None
 
@@ -268,6 +272,13 @@ def create_edition(request):
             },
         )
         if created:
+            from apps.voting.video_countdown import STATION
+            from apps.voting.models import VideoNominee
+            if show.station == STATION:
+                EditionCandidate.objects.bulk_create([
+                    EditionCandidate(edition=edition, song_id=pk)
+                    for pk in VideoNominee.objects.values_list("song_id", flat=True)
+                ])
             ReviewAudit.objects.create(
                 station=show.station, actor=request.user, action="edition_created",
                 details={"edition_id": edition.pk, "show_id": show.pk},
@@ -431,6 +442,11 @@ def submit_edition(request):
                 "Voting is currently open for this edition. "
                 "Publish the next edition before its voting period opens."
             )
+        from apps.voting.video_countdown import STATION
+        if station == STATION and (
+            edition.candidates.count() != 100 or edition.candidates.filter(song__video_nominee__isnull=True).exists()
+        ):
+            raise ValueError("The countdown needs 100 eligible Zimbabwean music videos.")
         if not edition.candidates.exists():
             raise ValueError("Add at least one verified catalogue song before publishing.")
         if edition.candidates.exclude(

@@ -4,6 +4,7 @@ python deploy/check_environment.py
 # Never serve updated models against an older database schema.
 # This also protects deployments where the platform pre-deploy hook is skipped.
 python manage.py migrate --noinput
+python manage.py setup_video_countdown --if-zbc
 # Audited one-time catalogue batch; subsequent starts preserve all decisions.
 python manage.py import_verified_catalogue --all-stations
 # Accounts are seeded only when a one-off private Railway variable is supplied.

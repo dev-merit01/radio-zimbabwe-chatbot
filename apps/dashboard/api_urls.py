@@ -3,10 +3,12 @@ from apps.accounts import station_staff
 from apps.voting.vote_review import review_vote
 from .views import chart_today, dashboard, chart_archives, chart_detail, stats_overview
 
+from .video_countdown import add_nominee
 from . import desktop, workspace, show_management, eligibility, presenter_management, station_management, matching_intelligence, company_management
 from apps.licensing import views as licensing
 
 urlpatterns = [
+    path("workspace/video-nominees/add", add_nominee, name="video_nominee_add"),
     path("votes/<int:vote_id>/merge", review_vote, {"merge": True}, name="vote_merge"),
     path("votes/<int:vote_id>/review", review_vote, name="vote_review"),
     path("staff/<int:staff_id>/deactivate", station_staff.deactivate_staff, name="staff_deactivate"),

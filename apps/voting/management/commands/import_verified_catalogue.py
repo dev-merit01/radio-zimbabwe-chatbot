@@ -55,7 +55,7 @@ class Command(BaseCommand):
             seen.add(key)
             if len(record['artist']) > 256 or len(record['title']) > 256 or len(record['artist'] + ' - ' + record['title']) > 512:
                 raise CommandError('Catalogue entry exceeds database field limits')
-        stations = [slug for slug, _ in station_choices(active_only=True)] if options['all_stations'] else [options['station']]
+        stations = [slug for slug, _ in station_choices(active_only=True) if slug != "video_top_50"] if options['all_stations'] else [options['station']]
         for station in stations:
             with transaction.atomic():
                 lock_catalogue(station)

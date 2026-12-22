@@ -3,6 +3,8 @@ from apps.voting.models import StationVotingConfig
 
 
 def station_multiplier(station):
+    if station == "video_top_50":
+        return 1
     return StationVotingConfig.objects.filter(station=station).values_list(
         "vote_multiplier", flat=True
     ).first() or 1

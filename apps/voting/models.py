@@ -1456,3 +1456,19 @@ class EditionScoreAdjustment(models.Model):
             fields=["chart_show", "cleaned_song", "period_start"],
             name="unique_edition_song_adjustment",
         )]
+
+
+class VideoNominee(models.Model):
+    song = models.OneToOneField(CleanedSong, on_delete=models.PROTECT, related_name="video_nominee")
+    youtube_id = models.CharField(max_length=11, unique=True)
+    credited_artist = models.CharField(max_length=256)
+    chart_date = models.DateField()
+    chart_rank = models.PositiveSmallIntegerField()
+
+
+class VideoDelivery(models.Model):
+    """A rejected delivery keeps only its ID, so a retry cannot become tomorrow's vote."""
+
+    message_id = models.CharField(max_length=200, unique=True)
+    vote = models.OneToOneField(RawVote, on_delete=models.PROTECT, null=True)
+    nominee = models.ForeignKey(VideoNominee, on_delete=models.PROTECT, null=True)

@@ -1,0 +1,107 @@
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from django.core.management import call_command
+from django.test import TestCase, override_settings
+
+from apps.charts.show_rankings import counts_for_show
+from apps.voting.models import ChartShow, EditionCandidate, EligibleEdition, InboundEvent, OutboundMessage, VideoNominee
+from apps.voting.video_countdown import STATION, receive_video
+
+
+class VideoCountdownTests(TestCase):
+    def setUp(self):
+        call_command("setup_video_countdown", verbosity=0)
+        self.start = datetime(2026, 12, 22, 23, 30, tzinfo=ZoneInfo("Africa/Harare"))
+        self.show = ChartShow.objects.get(station=STATION)
+        self.show.is_enabled = True
+        self.show.campaign_start = self.start
+        self.show.campaign_end = self.start + timedelta(days=10)
+        self.show.save()
+        self.edition = EligibleEdition.objects.create(
+            chart_show=self.show, station=STATION, chart_date=self.show.campaign_end.date(),
+            voting_start=self.start.date(), voting_end=self.show.campaign_end.date(), status="locked",
+        )
+        self.nominees = list(VideoNominee.objects.select_related("song").order_by("pk"))
+        self.assertEqual(len(self.nominees), 100)
+        EditionCandidate.objects.bulk_create([EditionCandidate(edition=self.edition, song_id=n.song_id)
+                                             for n in self.nominees])
+
+    def test_quota_and_retries_across_midnight(self):
+        titles = [n.song.canonical_name for n in self.nominees[:6]]
+        self.assertFalse(receive_video("early", "listener", titles[0], self.start - timedelta(seconds=1)))
+        self.assertFalse(receive_video("unknown", "listener", "Unknown - Song", self.start))
+        self.assertFalse(receive_video("list", "listener", "\n".join(titles[:2]), self.start))
+        self.assertTrue(receive_video("0", "listener", titles[0].upper().replace(" - ", "—"), self.start))
+        self.assertFalse(receive_video("alias", "listener", titles[0], self.start))
+        for index in range(1, 5):
+            self.assertTrue(receive_video(str(index), "listener", titles[index], self.start))
+        self.assertFalse(receive_video("sixth", "listener", titles[5], self.start))
+        tomorrow = self.start + timedelta(minutes=30)
+        self.assertFalse(receive_video("sixth", "listener", titles[5], tomorrow))
+        self.assertFalse(receive_video("0", "listener", titles[0], tomorrow))
+        self.assertTrue(receive_video("fresh", "listener", titles[0], tomorrow))
+        self.assertFalse(receive_video("late", "listener", titles[0], self.show.campaign_end))
+        self.assertEqual(sum(counts_for_show(self.show, self.start.date(), tomorrow.date()).values()), 6)
+        self.assertEqual(InboundEvent.objects.filter(station=STATION, state="done").count(), 6)
+        self.assertFalse(OutboundMessage.objects.exists())
+
+
+    @override_settings(SECURE_SSL_REDIRECT=False, BIRD_WEBHOOK_SECRET="dmlkZW8tdGVzdA==", BIRD_SILENT_VOTING=False)
+    def test_signed_webhook_on_the_dedicated_number(self):
+        import base64
+        import hashlib
+        import hmac
+        import json
+        import time
+        from unittest.mock import patch
+
+        text = self.nominees[0].song.canonical_name
+        body = json.dumps({"type": "whatsapp.received", "data": {
+            "whatsapp_id": "wam-video", "direction": "inbound",
+            "to": {"phone_number": "+263719122204"}, "from": {"phone_number": "+263771234567"},
+            "text": {"body": text},
+        }})
+        timestamp = str(int(time.time()))
+        signature = base64.b64encode(hmac.new(b"video-test", ("v1." + timestamp + "." + body).encode(),
+                                               hashlib.sha256).digest()).decode()
+        with patch("django.utils.timezone.now", return_value=self.start):
+            response = self.client.post("/webhook/bird/", body, content_type="application/json",
+                                        HTTP_WEBHOOK_ID="v1", HTTP_WEBHOOK_TIMESTAMP=timestamp,
+                                        HTTP_WEBHOOK_SIGNATURE="v1," + signature)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(InboundEvent.objects.get(message_id="wam-video").state, "done")
+        self.assertFalse(OutboundMessage.objects.exists())
+        self.assertContains(self.client.get("/video-top-50/"), text)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class VideoCountdownSetupTests(TestCase):
+    def test_admin_configures_one_show_without_opening_voting_by_default(self):
+        from django.contrib.auth import get_user_model
+        from django.utils import timezone
+
+        call_command("setup_video_countdown", verbosity=0)
+        call_command("setup_video_countdown", verbosity=0)
+        show = ChartShow.objects.get(station=STATION)
+        self.assertFalse(show.is_enabled)
+        self.client.force_login(get_user_model().objects.create_superuser("video-admin", password="local-test-password"))
+        self.client.post("/accounts/switch-station/", {"station": STATION})
+
+        def post(endpoint, data):
+            response = self.client.post("/api/workspace/" + endpoint, data, content_type="application/json")
+            self.assertEqual(response.status_code, 200, response.content)
+            return response.json()
+
+        start = timezone.now() + timedelta(days=45)
+        end = start + timedelta(days=20)
+        config = {"id": show.pk, "name": "Video Top 50", "code": "VIDEO50", "kind": "year_end",
+                  "schedule_mode": "campaign", "chart_size": 50, "daily_limit": 5,
+                  "campaign_start": start.isoformat(), "campaign_end": end.isoformat()}
+        post("shows/save", config)
+        edition = post("eligibility/create", {"chart_show_id": show.pk, "chart_date": timezone.localdate(end).isoformat()})
+        self.assertEqual(edition["edition"]["candidate_count"], 100)
+        post("eligibility/submit", {"edition_id": edition["edition"]["id"]})
+        self.assertEqual(post("shows/save", {**config, "is_enabled": True})["show"]["is_enabled"], True)
+        self.client.logout()
+        self.assertContains(self.client.get("/video-top-50/"), "Watch on YouTube", count=100)
