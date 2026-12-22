@@ -61,3 +61,14 @@ class HeldRecoveryTests(TestCase):
         apply = self.client.post(url, {"through_id": preview.json()["through_id"], "apply": True},
                                  content_type="application/json")
         self.assertEqual(apply.json()["counts"], {"sent_to_verification": 1})
+
+    def test_followup_preserves_uncertain_programme_and_compares_counted_receipts(self):
+        from apps.voting.held_followup import count_audit, review_suggestion
+        self.row.text = "Test Singer Mountain Road"
+        self.assertEqual(review_suggestion(self.row, self.show, self.index)[0], "programme_uncertain")
+        self.row.text = "RZIM 50 Test Singer#Mountain Road"
+        self.row.save()
+        self.assertEqual(review_suggestion(self.row, self.show, self.index)[0], "strong_match")
+        self.assertEqual(recover(self.row.pk, self.show, self.index, assessor=review_suggestion), "sent_to_verification")
+        audit = count_audit(self.show)
+        self.assertEqual((audit["original_receipts"], audit["statuses"], audit["counted"]), (1, {"awaiting": 1}, 0))

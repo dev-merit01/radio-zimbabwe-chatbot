@@ -35,7 +35,7 @@
   let unassignedPage = 1;
   let recoveryRunning = false;
   let recoveryPreview = null;
-  async function scanHeld(apply) {
+  async function scanHeld(apply, suggestionsOnly = false) {
     if (recoveryRunning) return;
     recoveryRunning = true;
     let through = apply ? recoveryPreview?.through_id : null;
@@ -47,7 +47,7 @@
     try {
       do {
         if (stationId !== station) throw new Error("Station changed. Run a fresh preview.");
-        const batch = await api("workspace/unassigned/recover", {apply, through_id: through, cursor});
+        const batch = await api("workspace/unassigned/recover", {apply, through_id: through, cursor, suggestions_only: suggestionsOnly});
         through = batch.through_id;
         cursor = batch.cursor;
         Object.entries(batch.counts).forEach(([key, n]) => {
@@ -64,7 +64,7 @@
         Object.entries(totals).map(([key, n]) => '<p>' + esc(key.replaceAll("_", " ")) +
           ': <strong>' + num(n) + '</strong></p>').join("") +
         (!apply && totals.strong_match ? '<p>Send the clear RZIM50 matches through the normal voting rules?</p>' : ''),
-        !apply && totals.strong_match ? async () => ({afterSave: () => scanHeld(true).catch(err => toast(err.message))}) : null);
+        !apply && totals.strong_match ? async () => ({afterSave: () => scanHeld(true, suggestionsOnly).catch(err => toast(err.message))}) : null);
     } finally {
       recoveryRunning = false;
     }
@@ -843,7 +843,7 @@
                 '<span class="show-queue-count">' + num(waiting.total) + ' awaiting review</span></div>' +
               '<p>Review the message and choose its chart show, or dismiss it.</p>' +
               (showsData.station === "radio_zimbabwe" && showsData.is_admin ?
-                btn("Preview vote recovery", "recover-held") + '<p id="recovery-status" role="status"></p>' : '') +
+                btn("Preview vote recovery", "recover-held") + btn("Review suggested matches", "recover-suggestions") + btn("Check counted recovery votes", "recovery-audit") + '<p id="recovery-status" role="status"></p>' : '') +
               (waiting.items.length
                 ? '<div class="show-queue-table">' + table(
                     ["Vote text", "Received (CAT)", "Intended chart", "Reason", "Actions"],
@@ -1673,8 +1673,22 @@
         () => api("workspace/shows/routing", {require_codes: !showPolicyEnabled}));
       return;
     }
-    if (action === "recover-held") {
-      await scanHeld(false);
+    if (action === "recovery-audit") {
+      const audit = await api("workspace/unassigned/recovery-audit");
+      const rows = [
+        ["Original receipts", audit.original_receipts], ["Additional counted ballots", audit.counted],
+        ["Overlap with other ballots", audit.overlapping], ["Missing from period", audit.missing_from_period],
+        ...Object.entries(audit.statuses), ["Station multiplier", audit.multiplier],
+        ["All song totals reconcile", audit.all_totals_reconcile ? "Yes" : "No"]
+      ];
+      const auditRow = values => "<tr>" + values.map(v => "<td>" + esc(String(v)) + "</td>").join("") + "</tr>";
+      modal("Recovered ballot audit", table(["Measure", "Result"], rows.map(auditRow)) +
+        table(["Song", "Artist", "Counted ballots", "Chart base", "Adjustment", "Displayed"],
+          audit.targets.map(r => auditRow([r.title, r.artist, r.ballots, r.chart_base, r.bonus, r.displayed]))), null);
+      return;
+    }
+    if (action === "recover-held" || action === "recover-suggestions") {
+      await scanHeld(false, action === "recover-suggestions");
       return;
     }
     if (action === "show-dismiss") {
