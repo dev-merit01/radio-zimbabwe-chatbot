@@ -37,3 +37,23 @@ class NfmRecoveryPreviewTests(TestCase):
         self.assertEqual(UnassignedVote.objects.filter(state="pending").count(),2)
         self.assertFalse(InboundEvent.objects.exists())
         self.assertFalse(ReviewAudit.objects.exists())
+
+
+    def test_apply_recovery_multi_song_is_audited_capped_and_idempotent(self):
+        from django.contrib.auth import get_user_model
+        from apps.voting.nfm_recovery import apply_day
+        actor = get_user_model().objects.create_superuser("recovery-admin", "", "test-password")
+        self.held("a", "Mountain Road; Valley River; Ocean Sky; Forest Trail")
+        self.held("b", "City Lights; Summer Wind; Valley River")
+        plan = manifest()
+        preview = preview_day(plan["token"], self.day.isoformat())
+        result = apply_day(plan["token"], self.day.isoformat(), actor)
+        self.assertEqual(result["votes"], 5)
+        self.assertEqual(result["songs"], preview["songs"])
+        self.assertEqual(RawVote.objects.filter(chart_show=self.show, ai_status="approved",
+                                               vote_date=self.day).count(), 5)
+        self.assertEqual(InboundEvent.objects.filter(state="done", chart_show=self.show).count(), 5)
+        self.assertEqual(ReviewAudit.objects.filter(action="nfm50_recovery").count(), 2)
+        self.assertEqual(UnassignedVote.objects.filter(state="assigned", resolved_show=self.show).count(), 2)
+        self.assertEqual(apply_day(plan["token"], self.day.isoformat(), actor)["votes"], 0)
+        self.assertEqual(RawVote.objects.count(), 5)
