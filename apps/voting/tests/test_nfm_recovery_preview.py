@@ -24,7 +24,7 @@ class NfmRecoveryPreviewTests(TestCase):
 
     def test_dry_run_respects_existing_votes_and_distinct_daily_cap(self):
         voter=User.objects.create(station=STATION,channel="whatsapp",user_ref="263771234567")
-        raw=RawVote.objects.create(user=voter,station=STATION,chart_show=self.show,vote_date=self.day,
+        RawVote.objects.create(user=voter,station=STATION,chart_show=self.show,vote_date=self.day,
             voter_fingerprint=phone_fingerprint(voter.user_ref),match_key="original",ai_status="approved")
         MatchKeyMapping.objects.create(station=STATION,match_key="original",cleaned_song=self.songs[0],sample_display_name="Mountain Road")
         self.held("a","Mountain Road; Valley River; Ocean Sky; Forest Trail")
