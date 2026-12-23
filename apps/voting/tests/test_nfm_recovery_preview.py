@@ -1,5 +1,5 @@
 from datetime import timedelta
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.utils import timezone
 from apps.voting.models import ChartShow, CleanedSong, UnassignedVote, RawVote, User, MatchKeyMapping, InboundEvent, ReviewAudit
 from apps.voting.nfm_recovery import manifest, preview_day, STATION
