@@ -1,5 +1,6 @@
 from datetime import date, datetime, time, timedelta
 from io import BytesIO
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
@@ -9,7 +10,8 @@ from openpyxl import load_workbook
 
 from apps.charts.auto_archive import archive_closed_shows
 from apps.charts.excel import chart_workbook
-from apps.voting.models import ChartShow, InboundEvent, PendingChartArchive, ReviewAudit, SuspectedSpamVote
+from apps.charts.routing import route_vote
+from apps.voting.models import ChartShow, EarlyVotingClosure, InboundEvent, PendingChartArchive, ReviewAudit, SuspectedSpamVote
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)
@@ -101,6 +103,85 @@ class AutomaticArchiveTests(TestCase):
         self.assertEqual(self.show.published_charts.get().chart_size, 20)
         flag.refresh_from_db()
         self.assertEqual(flag.state, "pending")
+
+    def close_show(self, at, show=None):
+        show = show or self.show
+        self.client.force_login(get_user_model().objects.get_or_create(username="early-close-admin", defaults={"is_superuser": True, "is_staff": True})[0])
+        self.client.post("/accounts/switch-station/", {"station": self.show.station})
+        with patch("django.utils.timezone.now", return_value=at):
+            return self.client.post("/api/workspace/shows/close", {"id": show.pk}, content_type="application/json")
+
+    def test_weekly_early_close_routes_late_votes_to_review_and_reopens(self):
+        now = self.friday - timedelta(minutes=30)
+        self.assertTrue(self.show.accepts_at(now))
+        event = InboundEvent.objects.create(
+            provider="manual", station=self.show.station, chart_show=self.show,
+            message_id="before-close", sender="listener", received_at=now - timedelta(minutes=1),
+        )
+        response = self.close_show(now)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertFalse(response.json()["show"]["accepting"])
+        self.assertTrue(response.json()["show"]["early_closed"])
+        self.show.refresh_from_db()
+        self.assertTrue(self.show.is_enabled)
+        self.assertFalse(self.show.is_archived)
+        self.assertEqual(self.show.closes_time, time(18))
+        cutoff = EarlyVotingClosure.objects.get(show=self.show)
+        self.assertEqual(cutoff.closed_at, now)
+        self.assertEqual(cutoff.scheduled_close, self.friday)
+        self.assertTrue(self.show.accepts_at(now - timedelta(seconds=1)))
+        self.assertEqual(route_vote(self.show.station, "CNT Artist - Song", now)[3], "show_closed")
+        self.assertTrue(self.show.accepts_at(now + timedelta(weeks=1)))
+        self.assertEqual(self.close_show(now + timedelta(minutes=1)).status_code, 409)
+        job = PendingChartArchive.objects.get(show=self.show)
+        self.assertEqual(job.closed_at, now)
+        self.assertEqual(job.chart_date, date(2026, 11, 28))
+        archive_closed_shows(now)
+        self.assertFalse(self.show.published_charts.exists())
+        event.state = "done"
+        event.save(update_fields=["state"])
+        archive_closed_shows(now + timedelta(minutes=2))
+        self.assertEqual(self.show.published_charts.count(), 1)
+        archive_closed_shows(self.friday)
+        self.assertEqual(self.show.published_charts.count(), 1)
+        self.assertFalse(PendingChartArchive.objects.filter(show=self.show).exists())
+
+    def test_campaign_early_close_preserves_start_and_archives(self):
+        close = datetime(2026, 12, 23, 12, tzinfo=ZoneInfo("Africa/Harare"))
+        self.show.kind = "year_end"
+        self.show.chart_size = 50
+        self.show.schedule_mode = "campaign"
+        self.show.campaign_start = close - timedelta(days=7)
+        self.show.campaign_end = close + timedelta(days=8)
+        self.show.save()
+        response = self.close_show(close)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.show.refresh_from_db()
+        self.assertEqual(self.show.campaign_end, close)
+        self.assertTrue(self.show.accepts_at(close - timedelta(seconds=1)))
+        self.assertFalse(self.show.accepts_at(close))
+        archive_closed_shows(close)
+        chart = self.show.published_charts.get()
+        self.assertEqual((chart.week_start, chart.week_end), (date(2026, 12, 16), date(2026, 12, 23)))
+
+    def test_manual_early_close_stays_closed(self):
+        self.show.schedule_mode = "manual"
+        self.show.manual_open = True
+        self.show.save()
+        now = self.friday - timedelta(minutes=30)
+        response = self.close_show(now)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.show.refresh_from_db()
+        self.assertFalse(self.show.manual_open)
+        self.assertFalse(self.show.accepts_at(now + timedelta(weeks=1)))
+        archive_closed_shows(now)
+        self.assertTrue(self.show.published_charts.get().is_finalized)
+
+    def test_cannot_close_show_at_another_station(self):
+        other = ChartShow.objects.create(station="radio_zimbabwe", name="Other early close", code="OEC", is_enabled=True, schedule_mode="manual", manual_open=True)
+        self.assertEqual(self.close_show(self.friday - timedelta(minutes=30), other).status_code, 404)
+        other.refresh_from_db()
+        self.assertTrue(other.manual_open)
 
     def test_excel_preserves_numbers_and_literal_song_titles(self):
         response = chart_workbook(["Rank", "Title"], [(1, "=COUNT(A1)")])
