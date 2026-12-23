@@ -103,6 +103,8 @@ class ChartShow(models.Model):
         from django.conf import settings
         from django.utils import timezone
 
+        if self.pk and self.early_closures.filter(closed_at__lte=instant, scheduled_close__gt=instant).exists():
+            return False
         when = timezone.localtime(instant, ZoneInfo(settings.TIME_ZONE))
         if self.schedule_mode == "manual":
             return self.manual_open
@@ -122,6 +124,18 @@ class ChartShow(models.Model):
         current_minutes = when.weekday() * 1440 + when.hour * 60 + when.minute
         return (start_minutes <= current_minutes < end_minutes
                 or start_minutes <= current_minutes + 7 * 1440 < end_minutes)
+
+
+class EarlyVotingClosure(models.Model):
+    """An early cutoff for one weekly voting window, not the entire programme."""
+    show = models.ForeignKey(ChartShow, on_delete=models.PROTECT, related_name="early_closures")
+    closed_at = models.DateTimeField()
+    scheduled_close = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["show", "scheduled_close"], name="unique_early_show_close"),
+        ]
 
 
 class PendingChartArchive(models.Model):
