@@ -76,7 +76,7 @@
     }
   }
 
-  async function previewNfm50() {
+  async function previewNfm50(throughId = null) {
     if (recoveryRunning) return;
     recoveryRunning = true;
     const station = stationId;
@@ -88,7 +88,7 @@
     };
     try {
       status("Preparing the recovery preview…");
-      const plan = await api("workspace/unassigned/nfm50-preview", {});
+      const plan = await api("workspace/unassigned/nfm50-preview", {through_id: throughId});
       for (const day of plan.days) {
         if (stationId !== station) throw new Error("Station changed. Start a new preview.");
         const slice = await api("workspace/unassigned/nfm50-preview", {token: plan.token, day});
@@ -920,7 +920,7 @@
               '<p>Review the message and choose its chart show, or dismiss it.</p>' +
               (showsData.station === "radio_zimbabwe" && showsData.is_admin ?
                 btn("Preview vote recovery", "recover-held") + btn("Review suggested matches", "recover-suggestions") + btn("Check counted recovery votes", "recovery-audit") + '<p id="recovery-status" role="status"></p>' : '') +
-              (showsData.station === "national_fm" && showsData.is_admin ? btn("Preview intelligent Top 50 recovery", "nfm50-preview") + '<p id="nfm50-recovery-status" role="status"></p>' : '') +
+              (showsData.station === "national_fm" && showsData.is_admin ? btn("Preview intelligent Top 50 recovery", "nfm50-preview") + '<label>Repeat a preview through receipt <input id="nfm50-cutoff" type="number" min="1" step="1"></label>' + btn("Preview through receipt", "nfm50-cutoff-preview") + '<p id="nfm50-recovery-status" role="status"></p>' : '') +
               (waiting.items.length
                 ? '<div class="show-queue-table">' + table(
                     ["Vote text", "Received (CAT)", "Intended chart", "Reason", "Actions"],
@@ -1784,6 +1784,12 @@
       modal(showPolicyEnabled ? "Disable mandatory voting codes" : "Enable mandatory voting codes",
         "<p>When codes are required, unrecognised messages will be held for review with no WhatsApp reply. Announce the voting codes before enabling this rule.</p>",
         () => api("workspace/shows/routing", {require_codes: !showPolicyEnabled}));
+      return;
+    }
+    if (action === "nfm50-cutoff-preview") {
+      const cutoff = Number(document.getElementById("nfm50-cutoff").value);
+      if (!Number.isSafeInteger(cutoff) || cutoff < 1) return toast("Enter a positive receipt number.");
+      await previewNfm50(cutoff);
       return;
     }
     if (action === "nfm50-preview") {
