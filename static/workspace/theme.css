@@ -341,6 +341,12 @@ html[data-theme="dark"] .show-card-actions [data-action="show-select"] {
   color: white;
 }
 html[data-theme="dark"] .show-card-actions [data-action="show-archive"] { color: #ffc1b6; }
+html[data-theme="dark"] .show-card-actions [data-action="show-close"] {
+  color: #ffd4cf;
+  background: #55313d;
+  border-color: #87525c;
+}
+html[data-theme="dark"] .show-card-actions [data-action="show-close"]:hover { background: #713b46; }
 html[data-theme="dark"] .show-summary-item { background: #132b46; }
 html[data-theme="dark"] .show-form-caption,
 html[data-theme="dark"] .show-broadcast,
