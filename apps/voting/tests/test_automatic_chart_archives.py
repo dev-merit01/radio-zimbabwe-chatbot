@@ -4,11 +4,12 @@ from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from openpyxl import load_workbook
 
 from apps.charts.auto_archive import archive_closed_shows
 from apps.charts.excel import chart_workbook
-from apps.voting.models import ChartShow, InboundEvent, PendingChartArchive
+from apps.voting.models import ChartShow, InboundEvent, PendingChartArchive, ReviewAudit, SuspectedSpamVote
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)
@@ -49,6 +50,23 @@ class AutomaticArchiveTests(TestCase):
         self.assertTrue(self.show.published_charts.get().is_finalized)
         self.assertFalse(PendingChartArchive.objects.filter(show=self.show).exists())
 
+    def test_automatic_archive_excludes_unresolved_flags_and_preserves_audit(self):
+        flag = SuspectedSpamVote.objects.create(
+            provider="manual", station=self.show.station, chart_show=self.show,
+            message_id="held", sender="listener", text="Artist - Song",
+            vote_text="Artist - Song", reason="rapid", received_at=self.friday - timedelta(minutes=1),
+        )
+        archive_closed_shows(self.friday)
+        archive_closed_shows(self.friday + timedelta(minutes=1))
+        chart = self.show.published_charts.get()
+        self.assertTrue(chart.is_finalized)
+        self.assertEqual(chart.total_votes, 0)
+        self.assertFalse(PendingChartArchive.objects.filter(show=self.show).exists())
+        flag.refresh_from_db()
+        self.assertEqual(flag.state, "pending")
+        audit = ReviewAudit.objects.get(action="publish", details__chart_id=chart.pk)
+        self.assertEqual(audit.details["unresolved_flags_excluded"], 1)
+
     def test_annual_midnight_close_uses_last_voting_day(self):
         close = datetime(2027, 1, 1, tzinfo=ZoneInfo("Africa/Harare"))
         self.show.kind = "year_end"
@@ -66,6 +84,11 @@ class AutomaticArchiveTests(TestCase):
         self.show.schedule_mode = "manual"
         self.show.manual_open = True
         self.show.save()
+        flag = SuspectedSpamVote.objects.create(
+            provider="manual", station=self.show.station, chart_show=self.show,
+            message_id="manual-held", sender="listener", text="Artist - Song",
+            vote_text="Artist - Song", reason="rapid", received_at=timezone.now() - timedelta(seconds=1),
+        )
         self.client.force_login(get_user_model().objects.create_superuser("archive-editor"))
         self.client.post("/accounts/switch-station/", {"station": self.show.station})
         response = self.client.post("/api/workspace/shows/save", {
@@ -76,6 +99,8 @@ class AutomaticArchiveTests(TestCase):
         self.assertTrue(PendingChartArchive.objects.filter(show=self.show).exists())
         archive_closed_shows()
         self.assertEqual(self.show.published_charts.get().chart_size, 20)
+        flag.refresh_from_db()
+        self.assertEqual(flag.state, "pending")
 
     def test_excel_preserves_numbers_and_literal_song_titles(self):
         response = chart_workbook(["Rank", "Title"], [(1, "=COUNT(A1)")])
