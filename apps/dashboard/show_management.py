@@ -777,7 +777,7 @@ def preview_nfm50_recovery(request):
     if data.get("apply") is not None:
         raise ValueError("This endpoint is preview only.")
     if "token" not in data:
-        return JsonResponse(manifest())
+        return JsonResponse(manifest(data.get("through_id")))
     if not isinstance(data.get("token"), str) or not isinstance(data.get("day"), str):
         raise ValueError("Invalid preview day.")
     return JsonResponse(preview_day(data["token"], data["day"]))
