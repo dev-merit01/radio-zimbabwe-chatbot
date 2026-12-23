@@ -87,6 +87,11 @@ def list_shows(request):
         "assignment_required": not request.user.is_superuser and not hasattr(request, "admin_station") and assigned is None,
         "shows": [serialize(s) for s in
                   visible.order_by("kind", "name", "id")],
+        **({"nfm_auto_recovery": {
+            "recovered_messages": ReviewAudit.objects.filter(station=station, action="nfm50_recovery", actor__isnull=True).count(),
+            "unmatched_messages": UnassignedVote.objects.filter(station=station, state="auto_unmatched").count(),
+            "excluded_messages": UnassignedVote.objects.filter(station=station, state="auto_excluded").count(),
+        }} if station == "national_fm" and request.user.is_superuser else {}),
         "unassigned_pending": UnassignedVote.objects.filter(
             station=station, state="pending"
         ).count() if request.user.is_superuser or hasattr(request, "admin_station") else 0,
