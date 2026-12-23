@@ -652,18 +652,21 @@ def submit_vote(request):
         request_id = str(uuid.UUID(str(data.get("request_id", ""))))
     except ValueError as error:
         raise ValueError("Invalid submission identifier. Open the form again.") from error
-    show = station_show(station, data.get("show_id"), user=request.user, request=request)
-    if show.kind == "legacy" and station_requires_codes(station):
-        raise ValueError("Select an active chart show to record this vote.")
-    if show.kind != "legacy" and not show.accepts_at(timezone.now()):
-        raise ValueError("This chart show is not currently accepting votes.")
+    from apps.voting.pipeline import lock_station
     with transaction.atomic():
+        lock_station(station)
+        received_at = timezone.now()
+        show = station_show(station, data.get("show_id"), user=request.user, request=request)
+        if show.kind == "legacy" and station_requires_codes(station):
+            raise ValueError("Select an active chart show to record this vote.")
+        if show.kind != "legacy" and not show.accepts_at(received_at):
+            raise ValueError("This chart show is not currently accepting votes.")
         event, created = InboundEvent.objects.get_or_create(provider="manual", station=station,
             message_id=f"staff:{request.user.pk}:{request_id}",
             defaults={
                 "sender": listener.strip(), "text": text.strip(),
                 "vote_text": text.strip(), "chart_show": show,
-                "submitted_code": show.code,
+                "submitted_code": show.code, "received_at": received_at,
             })
         if not created and (event.sender != listener.strip() or event.text != text.strip() or event.chart_show_id != show.pk):
             return JsonResponse({"error": "This submission was already used. Open a new form."}, status=409)

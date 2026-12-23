@@ -41,6 +41,18 @@ class ManagerSeatTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(ChartShow.objects.get(code="TC20").station, "central_radio")
 
+    def test_manager_closes_only_own_station_programme(self):
+        own = ChartShow.objects.create(station="central_radio", name="Own chart", code="OWC", is_enabled=True, schedule_mode="manual", manual_open=True)
+        other = ChartShow.objects.create(station="national_fm", name="Other chart", code="OTC", is_enabled=True, schedule_mode="manual", manual_open=True)
+        path = "/api/workspace/shows/close"
+        self.assertEqual(self.client.post(path, {"id": other.pk}, content_type="application/json", **self.station).status_code, 404)
+        response = self.client.post(path, {"id": own.pk}, content_type="application/json", **self.station)
+        self.assertEqual(response.status_code, 200, response.content)
+        own.refresh_from_db()
+        other.refresh_from_db()
+        self.assertFalse(own.manual_open)
+        self.assertTrue(other.manual_open)
+
     def test_disabled_manager_reserves_seat_on_both_creation_paths(self):
         self.manager.is_active = False
         self.manager.save()

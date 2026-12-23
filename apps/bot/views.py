@@ -212,7 +212,9 @@ def receive(request, provider, *, tv50_only=False):
             from apps.voting.channels import normalized_phone
             from apps.voting.video_countdown import NUMBER
             if provider == "bird" and normalized_phone(message.get("to", {}).get("phone_number")) == "+" + NUMBER:
-                receive_video(message_id, key, text, timezone.now(), phone_last_four=normalized_phone(sender)[-4:])
+                with transaction.atomic():
+                    lock_station(STATION)
+                    receive_video(message_id, key, text, timezone.now(), phone_last_four=normalized_phone(sender)[-4:])
             return JsonResponse({"ok": True})
         # Freeze the original routing decision on provider retries, even when
         # an administrator has since changed a code or voting period.
@@ -228,38 +230,8 @@ def receive(request, provider, *, tv50_only=False):
             provider=provider, station=station, message_id=message_id
         ).exists():
             return JsonResponse({"ok": True, "duplicate": True, "flagged": True})
-        received_at = timezone.now()
-        chart_show, vote_text, submitted_code, route_error = route_vote(
-            station, text, received_at
-        )
-        if route_error:
-            # A valid programme code can identify the *intended* chart even
-            # when its voting window is closed. Preserve that identity in the
-            # held queue, without creating a RawVote or altering any tally.
-            intended = (
-                ChartShow.objects.filter(station=station, code=submitted_code)
-                .exclude(kind="legacy").first()
-                if route_error == "show_closed" and submitted_code else None
-            )
-
-            UnassignedVote.objects.get_or_create(
-                provider=provider, station=station, message_id=message_id,
-                defaults={
-                    "sender": sender, "text": text, "reason": route_error,
-                    "received_at": received_at,
-                    "intended_show": intended,
-                    "submitted_code": submitted_code if intended else "",
-                    "vote_text": vote_text if intended else "",
-                },
-            )
-            # Safe acknowledgement to Bird itself; never reply to the listener.
-            return JsonResponse({"ok": True, "unassigned": True}, status=202)
-        valid, reason = validate_submission(vote_text, station)
-        if not valid:
-            return JsonResponse({"ok": True, "ignored": True, "reason": reason})
         with transaction.atomic():
-            # Serialise intake decisions per station. Otherwise simultaneous
-            # messages from one sender can both evade the burst threshold.
+            # Serialize routing and intake with closure and archive publication.
             lock_station(station)
             if InboundEvent.objects.filter(
                 provider=provider, station=station, message_id=message_id
@@ -273,6 +245,35 @@ def receive(request, provider, *, tv50_only=False):
                 provider=provider, station=station, message_id=message_id
             ).exists():
                 return JsonResponse({"ok": True, "duplicate": True, "flagged": True})
+            received_at = timezone.now()
+            chart_show, vote_text, submitted_code, route_error = route_vote(
+                station, text, received_at
+            )
+            if route_error:
+                # A valid programme code can identify the *intended* chart even
+                # when its voting window is closed. Preserve that identity in the
+                # held queue, without creating a RawVote or altering any tally.
+                intended = (
+                    ChartShow.objects.filter(station=station, code=submitted_code)
+                    .exclude(kind="legacy").first()
+                    if route_error == "show_closed" and submitted_code else None
+                )
+
+                UnassignedVote.objects.get_or_create(
+                    provider=provider, station=station, message_id=message_id,
+                    defaults={
+                        "sender": sender, "text": text, "reason": route_error,
+                        "received_at": received_at,
+                        "intended_show": intended,
+                        "submitted_code": submitted_code if intended else "",
+                        "vote_text": vote_text if intended else "",
+                    },
+                )
+                # Safe acknowledgement to Bird itself; never reply to the listener.
+                return JsonResponse({"ok": True, "unassigned": True}, status=202)
+            valid, reason = validate_submission(vote_text, station)
+            if not valid:
+                return JsonResponse({"ok": True, "ignored": True, "reason": reason})
             spam_reason = suspected_spam_reason(
                 station, provider, sender, vote_text, received_at
             )

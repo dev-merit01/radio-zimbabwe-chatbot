@@ -750,6 +750,8 @@
           const status = show.accepting ? "Accepting votes"
             : archived ? "Archived"
             : historical ? "Historical"
+            : show.early_closed ? "Closed early"
+            : show.campaign_ended || (show.is_enabled && show.schedule_mode === "manual" && !show.manual_open) ? "Voting closed"
             : show.is_enabled ? "Outside voting hours" : "Disabled";
           const statusStyle = show.accepting ? "live"
             : historical ? "historical" : archived ? "archived"
@@ -778,12 +780,15 @@
             '<h3 class="show-card-title">' + esc(show.name) + '</h3>' +
             '<p class="show-card-description">' + detail + '</p>' +
             broadcast +
+            (show.early_closed ? '<p class="show-presenter">Voting will reopen at the next scheduled weekly window.</p>' : "") +
             '<div class="show-code-block"><span class="show-code-label">' + (show.video_line ? "WHATSAPP NUMBER" : "VOTING CODE") + '</span>' +
               code + '</div>' +
             (historical ? "" : '<p class="show-vote-example">Send: <strong>' +
               (show.video_line ? 'Artist - Song Title' : esc(show.code) + ' Artist - Song') + '</strong></p>') +
             '<div class="show-card-actions">' +
               btn("View results", "show-select", show.id) +
+              (showsData.can_close_voting && show.accepting && !historical && !archived
+                ? btn("Close voting now", "show-close", show.id) : "") +
               ((showsData.is_admin || stationAdmin || managerStudio) && !historical && !archived
                 ? btn("Edit settings", "show-edit", show.id) +
                   (show.video_line ? btn("Add video nominee", "video-nominee", show.id) + '<a class="button secondary" href="/video-top-50/">Public shortlist</a>' : btn("Duplicate", "show-duplicate", show.id)) +
@@ -1229,11 +1234,12 @@
     $("page-content").innerHTML = '<div class="loading">Loading…</div>';
     render();
   }
-  function modal(title, fields, save) {
+  function modal(title, fields, save, submitLabel = "Save changes") {
     $("modal-title").textContent = title;
     $("modal-content").innerHTML = fields;
     $("modal-error").textContent = "";
     $("modal-submit").hidden = !save;
+    $("modal-submit").textContent = submitLabel;
     $("modal").showModal();
     $("modal-form").onsubmit = async (e) => {
       e.preventDefault();
@@ -1242,7 +1248,7 @@
       try {
         const result = await save(new FormData(e.target));
         $("modal").close();
-        toast(Number.isInteger(result?.votes_approved) ? "Votes approved: " + result.votes_approved : "Saved successfully.");
+        toast(Number.isInteger(result?.votes_approved) ? "Votes approved: " + result.votes_approved : result?.message || "Saved successfully.");
         await render();
         result?.afterSave?.();
       } catch (err) {
@@ -1672,6 +1678,23 @@
             (fields) => api("workspace/shows/save",
               showPayload(fields, edit ? Number(id) : null)));
       syncShowFormVisibility();
+      return;
+    }
+    if (action === "show-close") {
+      const show = showsCache.find((item) => item.id === Number(id));
+      if (!show || !show.accepting) return;
+      const next = show.schedule_mode === "weekly"
+        ? "The programme will reopen automatically at the next scheduled weekly window."
+        : show.schedule_mode === "campaign"
+          ? "This campaign will end now rather than on its original closing date."
+          : "Voting will stay closed until manually reopened in Edit settings.";
+      modal("Close voting now — " + show.name,
+        "<p>New votes will stop immediately. Votes already received remain preserved.</p><p>" +
+        (show.video_line
+          ? "Super Admin must publish the final video countdown."
+          : "The verified chart will be saved automatically in Chart archives after pending processing finishes.") +
+        "</p><p>" + esc(next) + "</p>",
+        () => api("workspace/shows/close", {id: Number(id)}), "Close voting now");
       return;
     }
     if (action === "show-archive") {

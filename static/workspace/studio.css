@@ -1768,6 +1768,14 @@ a.avatar { text-decoration: none; }
   border-color: #0754bd;
   color: white;
 }
+.show-card-actions [data-action="show-close"] {
+  color: #922d24;
+  border-color: #e5a59e;
+  background: #fff1ee;
+}
+.show-card-actions [data-action="show-close"]:hover {
+  background: #fbded8;
+}
 .show-card-actions [data-action="show-select"]:hover {
   background: #073779;
 }

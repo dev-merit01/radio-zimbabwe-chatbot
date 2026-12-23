@@ -33,6 +33,7 @@ urlpatterns = [
     path("workspace/shows", show_management.list_shows),
     path("workspace/shows/save", save_programme, name="manager_save_show"),
     path("workspace/shows/archive", show_management.archive_show),
+    path("workspace/shows/close", show_management.close_voting_now, name="manager_close_show"),
     path("workspace/shows/routing", show_management.set_routing_policy, name="manager_routing"),
     path("workspace/multiplier", show_management.get_station_multiplier),
     path("workspace/shows/multiplier", show_management.set_station_multiplier),

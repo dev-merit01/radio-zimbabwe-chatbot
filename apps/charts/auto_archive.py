@@ -12,12 +12,23 @@ from apps.voting.models import ChartShow, PendingChartArchive, WeeklyChart
 from apps.voting.pipeline import lock_station
 
 
-def queue_close(show, closed_at):
+def next_weekly_close(show, instant):
+    """Return the ordinary cutoff of the current weekly window."""
+    tz = ZoneInfo(settings.TIME_ZONE)
+    day = timezone.localdate(instant, tz)
+    day += timedelta(days=(show.closes_weekday - day.weekday()) % 7)
+    close = datetime.combine(day, show.closes_time, tz)
+    if close <= instant:
+        close += timedelta(weeks=1)
+    return close
+
+
+def queue_close(show, closed_at, *, scheduled_close=None):
     from apps.voting.video_countdown import STATION
     if show.station == STATION:
         return  # Super Admin publishes the final video countdown.
     # A midnight cutoff is exclusive, so the last voting day is the previous day.
-    day = timezone.localdate(closed_at - timedelta(microseconds=1), ZoneInfo(settings.TIME_ZONE))
+    day = timezone.localdate((scheduled_close or closed_at) - timedelta(microseconds=1), ZoneInfo(settings.TIME_ZONE))
     annual = show.kind == "year_end"
     if annual:
         start, _ = campaign_local_dates(show)
@@ -49,7 +60,8 @@ def record_elapsed_closes(show, now):
             if close <= since:
                 close += timedelta(weeks=1)
             while close <= now:
-                queue_close(show, close)
+                if not show.early_closures.filter(scheduled_close=close).exists():
+                    queue_close(show, close)
                 close += timedelta(weeks=1)
     show.archive_checked_through = now
     show.save(update_fields=["archive_checked_through"])
