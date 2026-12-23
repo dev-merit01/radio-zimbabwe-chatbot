@@ -15,12 +15,13 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
-from apps.charts.auto_archive import queue_close, record_elapsed_closes
+from apps.charts.auto_archive import next_weekly_close, queue_close, record_elapsed_closes
 from apps.accounts.context_processors import get_active_station
+from apps.accounts.staff_policy import permitted
 from apps.voting.channels import sender_block_key
 from apps.voting.models import (
     BlockedVotingPhone,
-    ChartShow, InboundEvent, ReviewAudit, StationVotingConfig, UnassignedVote,
+    ChartShow, EarlyVotingClosure, InboundEvent, ReviewAudit, StationVotingConfig, UnassignedVote,
     SuspectedSpamVote, WeeklyChart,
 )
 from apps.voting.pipeline import lock_station
@@ -30,6 +31,7 @@ from .workspace import api_access
 
 
 def serialize(show):
+    now = timezone.now()
     return {
         "id": show.pk, "station": show.station, "name": show.name,
         "presenter_name": show.presenter_name,
@@ -50,7 +52,9 @@ def serialize(show):
             if show.campaign_start else None,
         "campaign_end": timezone.localtime(show.campaign_end).isoformat()
             if show.campaign_end else None,
-        "accepting": show.accepts_at(timezone.now()),
+        "accepting": show.accepts_at(now),
+        "early_closed": show.early_closures.filter(closed_at__lte=now, scheduled_close__gt=now).exists(),
+        "campaign_ended": bool(show.schedule_mode == "campaign" and show.campaign_end and show.campaign_end <= now),
     }
 
 
@@ -72,6 +76,7 @@ def list_shows(request):
         visible = visible.filter(pk=assigned.pk) if assigned else visible.none()
     return JsonResponse({
         "station": station, "is_admin": request.user.is_superuser,
+        "can_close_voting": request.user.is_superuser or (hasattr(request, "admin_station") and permitted(request.user, "shows")),
         "require_codes": station_requires_codes(station),
         "codes_enforced_by_shows": ChartShow.objects.filter(
             station=station, kind__in=("weekly", "year_end"),
@@ -287,6 +292,52 @@ def save_show_settings(request, station, data):
             details={"show_id": show.pk, "before": before, "after": serialize(show)},
         )
     return JsonResponse({"ok": True, "show": serialize(show)})
+
+
+@require_POST
+@api_access("admin", station_admin_right="shows")
+def close_voting_now(request):
+    """Close this edition immediately; keep the recurring programme configured."""
+    data = json.loads(request.body)
+    if set(data) != {"id"} or type(data["id"]) is not int or data["id"] <= 0:
+        raise ValueError("Choose a valid chart show.")
+    station = get_active_station(request)
+    with transaction.atomic():
+        lock_station(station)
+        show = ChartShow.objects.select_for_update().filter(
+            pk=data["id"], station=station, is_archived=False,
+        ).exclude(kind="legacy").first()
+        if show is None:
+            return JsonResponse({"error": "Chart show not found for this station."}, status=404)
+        now = timezone.now()
+        record_elapsed_closes(show, now)
+        if not show.accepts_at(now):
+            return JsonResponse({"error": "Voting is already closed for this programme."}, status=409)
+
+        from apps.voting.video_countdown import STATION
+        scheduled_close = None
+        if show.schedule_mode == "weekly":
+            scheduled_close = next_weekly_close(show, now)
+            EarlyVotingClosure.objects.create(show=show, closed_at=now, scheduled_close=scheduled_close)
+            queue_close(show, now, scheduled_close=scheduled_close)
+        elif show.schedule_mode == "campaign":
+            queue_close(show, now)
+            show.campaign_end = now
+            show.save(update_fields=["campaign_end", "updated_at"])
+        else:
+            queue_close(show, now)
+            show.manual_open = False
+            show.save(update_fields=["manual_open", "updated_at"])
+        ReviewAudit.objects.create(
+            station=station, actor=request.user, action="chart_voting_closed",
+            details={"show_id": show.pk, "closed_at": now.isoformat(),
+                     "scheduled_close": scheduled_close.isoformat() if scheduled_close else None,
+                     "schedule_mode": show.schedule_mode},
+        )
+    message = ("Voting closed. Super Admin can publish the final video countdown."
+               if station == STATION else
+               "Voting closed. The chart will be saved in Chart archives after vote processing finishes.")
+    return JsonResponse({"ok": True, "show": serialize(show), "message": message})
 
 
 @require_POST
