@@ -32,9 +32,13 @@ def target_show():
 def pending():
     return UnassignedVote.objects.filter(station=STATION, state="pending")
 
-def manifest():
+def manifest(through_id=None):
     show = target_show()
     maximum = pending().aggregate(n=Max("pk"))["n"] or 0
+    if through_id is not None:
+        if type(through_id) is not int or through_id < 1 or through_id > maximum:
+            raise ValueError("Choose an existing positive receipt cutoff.")
+        maximum = through_id
     qs = pending().filter(pk__lte=maximum)
     days = list(qs.annotate(day=TruncDate("received_at")).order_by("day").values_list("day", flat=True).distinct())
     return {"token": signing.dumps({"show": show.pk, "through": maximum}, salt=SALT),
