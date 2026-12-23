@@ -20,7 +20,7 @@ class AutomaticArchiveTests(TestCase):
         self.friday = datetime(2026, 11, 27, 18, tzinfo=ZoneInfo("Africa/Harare"))
         self.show = ChartShow.objects.create(
             station="national_fm", name="Countdown", code="CNT", is_enabled=True,
-            closes_weekday=4, closes_time=time(18), broadcast_weekday=5,
+            opens_time=time(8), closes_weekday=4, closes_time=time(18), broadcast_weekday=5,
             archive_checked_through=self.friday - timedelta(hours=1),
         )
 
