@@ -134,11 +134,20 @@ def _publish(station, start, end, actor, size, chart_date=None, year_end=False, 
                 vote__vote_date__range=(start, end),
                 state__in=unfinished,
             ).exists()
-            or SuspectedSpamVote.objects.filter(
-                flag_scope, station=station, chart_show=show, state="pending",
-                received_at__date__range=(start, end),
-            ).exists()
         ):
+            raise ValueError(
+                "This chart show has unprocessed or flagged votes. "
+                "Resolve its review queue before publishing."
+            )
+        # Flagged messages are held before ballot creation. For a scheduled or
+        # manually triggered closure, archive only verified ballots and retain
+        # the held messages unchanged for audit. Explicit publication retains
+        # its stricter review requirement.
+        pending_flags = SuspectedSpamVote.objects.filter(
+            flag_scope, station=station, chart_show=show, state="pending",
+            received_at__date__range=(start, end),
+        ).count()
+        if closed_at is None and pending_flags:
             raise ValueError(
                 "This chart show has unprocessed or flagged votes. "
                 "Resolve its review queue before publishing."
@@ -232,6 +241,7 @@ def _publish(station, start, end, actor, size, chart_date=None, year_end=False, 
             station=station, actor=actor, action="publish",
             details={
                 "automatic": closed_at is not None, "chart_id": chart.id, "chart_show_id": show.pk,
+                "unresolved_flags_excluded": pending_flags,
                 "week_start": str(start), "end": str(end),
                 "size": size, "kind": "year_end" if year_end else "weekly",
                 "comparison_chart_id": previous.pk if previous else None,
