@@ -931,7 +931,11 @@
               '<p>Review the message and choose its chart show, or dismiss it.</p>' +
               (showsData.station === "radio_zimbabwe" && showsData.is_admin ?
                 btn("Preview vote recovery", "recover-held") + btn("Review suggested matches", "recover-suggestions") + btn("Check counted recovery votes", "recovery-audit") + '<p id="recovery-status" role="status"></p>' : '') +
-              (showsData.station === "national_fm" && showsData.is_admin ? btn("Preview intelligent Top 50 recovery", "nfm50-preview") + '<label>Repeat a preview through receipt <input id="nfm50-cutoff" type="number" min="1" step="1"></label>' + btn("Preview through receipt", "nfm50-cutoff-preview") + '<p id="nfm50-recovery-status" role="status"></p>' : '') +
+              (showsData.station === "national_fm" && showsData.is_admin ? (showsData.nfm_auto_recovery ? '<p role="status"><strong>Automatic Top 50 recovery</strong> · ' +
+                num(showsData.nfm_auto_recovery.recovered_messages) + ' messages recovered · ' +
+                num(showsData.nfm_auto_recovery.unmatched_messages) + ' archived without a clear match · ' +
+                num(showsData.nfm_auto_recovery.excluded_messages) + ' excluded. Original receipts are retained.</p>' : '') +
+                btn("Preview intelligent Top 50 recovery", "nfm50-preview") + '<label>Repeat a preview through receipt <input id="nfm50-cutoff" type="number" min="1" step="1"></label>' + btn("Preview through receipt", "nfm50-cutoff-preview") + '<p id="nfm50-recovery-status" role="status"></p>' : '') +
               (waiting.items.length
                 ? '<div class="show-queue-table">' + table(
                     ["Vote text", "Received (CAT)", "Intended chart", "Reason", "Actions"],

@@ -47,6 +47,10 @@ def main():
             children.append(subprocess.Popen(
                 [sys.executable, "-u", "manage.py", "auto_review_songs", "--watch"],
             ))
+            if os.getenv("AIRVOTE_NFM50_AUTO_RECOVERY", "1") == "1":
+                children.append(subprocess.Popen(
+                    [sys.executable, "-u", "manage.py", "auto_nfm_recovery", "--watch"],
+                ))
         while True:
             if any(proc.poll() is not None for proc in children):
                 stop()

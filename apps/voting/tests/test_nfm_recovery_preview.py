@@ -57,3 +57,25 @@ class NfmRecoveryPreviewTests(TestCase):
         self.assertEqual(UnassignedVote.objects.filter(state="assigned", resolved_show=self.show).count(), 2)
         self.assertEqual(apply_day(plan["token"], self.day.isoformat(), actor)["votes"], 0)
         self.assertEqual(RawVote.objects.count(), 5)
+
+    def test_autonomous_resolves_without_inventing_votes_and_is_idempotent(self):
+        from apps.voting.nfm_recovery import autonomous_batch
+        first = self.held("first", "Mountain Road; Valley River; Ocean Sky; Forest Trail")
+        second = self.held("second", "City Lights; Summer Wind; Mountain Road")
+        duplicate = self.held("duplicate", "Mountain Road")
+        unknown = self.held("unknown", "thanks for the programme")
+        closed = self.held("closed", "Mountain Road")
+        closed.reason = "show_closed"
+        closed.save(update_fields=["reason"])
+        self.assertEqual(autonomous_batch(batch_size=2, grace_minutes=0)["votes"], 5)
+        self.assertEqual(autonomous_batch(batch_size=20, grace_minutes=0)["votes"], 0)
+        self.assertEqual(autonomous_batch(grace_minutes=0)["assessed"], 0)
+        for receipt in (first, second, duplicate, unknown, closed):
+            receipt.refresh_from_db()
+        self.assertEqual((first.state, second.state), ("assigned", "assigned"))
+        self.assertEqual((duplicate.state, unknown.state, closed.state),
+                         ("auto_excluded", "auto_unmatched", "auto_excluded"))
+        self.assertEqual(unknown.text, "thanks for the programme")
+        self.assertEqual(RawVote.objects.count(), 5)
+        self.assertEqual(ReviewAudit.objects.filter(action="nfm50_auto_disposition", actor__isnull=True).count(), 3)
+        self.assertEqual(ReviewAudit.objects.filter(action="nfm50_recovery", actor__isnull=True).count(), 2)

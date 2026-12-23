@@ -20,7 +20,15 @@ CODE = re.compile(r"(?<!\w)(?:n\s*f\s*m|n\s*y|national\s*fm)\s*[-_ ]?(?:top\s*)?
 BREAK = re.compile(r"[;,#\n\r/|]+|(?<!\w)\d{1,2}[.)]\s+")
 NEGATION = re.compile(r"\b(?:don't|dont|not|never|cancel|remove|instead)\b", re.I)
 VERSION = {"live", "remix", "acoustic", "instrumental", "cover", "medley", "extended"}
-PREFIX = re.compile(r"^(?:(?:please )?(?:i (?:want to )?vote for|my vote is for|vote for|ndovhotera|ndinovhotera)\s+)", re.I)
+PREFIX = re.compile(r"^(?:(?:please )?(?:i (?:want to )?vote for|my vote is for|vote for|ndovhotera|ndinovhotera|ndirikuvhotera|ndiri kuvhotera|ndavhotera|ndinopa vote kuna|ngivotela|ngiyavotela|ngifuna ukuvotela)\s+)", re.I)
+CONJUNCTION = re.compile(r"\s+(?:and|uye|kanye le)\s+|\s*[+&]\s*", re.I)
+
+def phonetic(s):
+    # A small, language-agnostic spelling-variant fingerprint. Never a vote by itself.
+    s = compact(s)
+    for old, new in (("ph", "f"), ("pf", "f"), ("kh", "k"), ("th", "t")):
+        s = s.replace(old, new)
+    return re.sub(r"(.)\1+", r"\1", s)
 
 def normalize(s):
     s = unicodedata.normalize("NFKD", str(s or "")).casefold()
@@ -50,6 +58,7 @@ class RecoveryIndex:
         self.forms = defaultdict(set)
         self.max_words = 2
         self.cache = {}
+        self.phonetic_titles = defaultdict(set)
         for pk, artist, title in records:
             a, t = normalize(artist), normalize(title)
             if not a or not t or a == "unknown artist":
@@ -74,6 +83,8 @@ class RecoveryIndex:
         for pk, pairs in self.forms.items():
             for a, t in pairs:
                 self.title[compact(t)].add(pk)
+                if len(compact(t)) >= 8:
+                    self.phonetic_titles[phonetic(t)].add(pk)
                 for label in (a + " " + t, t + " " + a):
                     self.full[compact(label)].add(pk)
                     self.max_words = max(self.max_words, min(18, len(label.split())))
@@ -103,11 +114,12 @@ class RecoveryIndex:
         for gram in grams(k):
             overlap.update(self.postings.get(gram, ()))
         if not overlap:
-            return None
+            return self._phonetic_title(k)
         # Include ties at retrieval boundary.
         top = overlap.most_common(24)
         ids = [pk for pk, n in overlap.items() if n >= top[-1][1]]
         ranks = []
+        title_scores = {}
         pieces = s.split()
         for pk in ids:
             best = (0.0, "")
@@ -116,8 +128,9 @@ class RecoveryIndex:
                     continue
                 tk = compact(t)
                 ts = similarity(k, tk)
+                title_scores[pk] = max(title_scores.get(pk, 0.0), ts)
                 # Standalone title typos need stronger evidence than the floor.
-                if len(k) >= 7 and ts >= .85:
+                if (len(k) >= 7 and ts >= .85) or (len(k) >= 10 and ts >= .80):
                     best = max(best, (ts, "distinctive_title"))
                 for left, right in ((a,t),(t,a)):
                     expected = len(left.split())
@@ -127,13 +140,35 @@ class RecoveryIndex:
                         # One independently strong component, both above 60%.
                         if min(x,y) >= FLOOR and max(x,y) >= .85:
                             best = max(best, ((x+y)/2, "artist_title"))
+                        # Full title plus a substantial literal artist fragment, e.g.
+                        # "Mark Sei Zvichidaro"; never guess from artist alone.
+                        artist_part, title_score = (pieces[:cut], y) if left == a else (pieces[cut:], x)
+                        artist_part = [w for w in artist_part if w not in {"by", "from"}]
+                        if (title_score >= .95 and artist_part and
+                                sum(map(len, artist_part)) >= 4 and
+                                set(artist_part) <= set(a.split())):
+                            best = max(best, (.90 * title_score, "title_artist_fragment"))
             if best[0] >= FLOOR:
                 ranks.append((best[0], pk, best[1]))
         ranks.sort(key=lambda r: (-r[0], r[1]))
-        if not ranks or (len(ranks)>1 and ranks[0][0]-ranks[1][0] < MARGIN):
+        if not ranks:
+            return self._phonetic_title(k)
+        if len(ranks)>1 and ranks[0][0]-ranks[1][0] < (0.12 if ranks[0][2] == "distinctive_title" else MARGIN):
             return None
         score, pk, basis = ranks[0]
+        if basis == "distinctive_title" and any(other != pk and score - value < .12 for other, value in title_scores.items()):
+            return None
         return pk, round(score,3), basis
+
+    def _phonetic_title(self, k):
+        if len(k) < 8:
+            return None
+        ids = self.phonetic_titles.get(phonetic(k), set())
+        if len(ids) != 1:
+            return None
+        pk = next(iter(ids))
+        score = max(similarity(k, compact(t)) for _, t in self.forms[pk])
+        return (pk, round(score, 3), "unique_phonetic_title") if score >= FLOOR else None
 
     def extract(self, message):
         if not message or len(message) > 2048 or NEGATION.search(message):
@@ -146,11 +181,18 @@ class RecoveryIndex:
             if not segment or segment.isdecimal() or segment in {"vote", "votes", "top 50", "nfm"}:
                 continue
             # Remove an explicit suffix, not arbitrary names.
-            segment = re.sub(r"\s+(?:my vote|number one|vote)$", "", segment)
+            segment = re.sub(r"\s+(?:my vote|number one|vote|please|ndapota)$", "", segment)
             match = self.match(segment)
             if match:
                 matches.append(match)
                 continue
+            # Only split conjunctions if every constituent independently matches.
+            parts = CONJUNCTION.split(segment)
+            if len(parts) > 1:
+                candidates = [self.match(part) for part in parts]
+                if all(candidates):
+                    matches.extend(candidates)
+                    continue
             # Unseparated ballot: require a complete contiguous segmentation.
             # Do not reward a mere song mention in a greeting or ambiguous text.
             words = segment.split()

@@ -4,7 +4,7 @@ from datetime import date, datetime, time, timedelta
 
 from django.core import signing
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Max, Q
 from django.db.models.functions import TruncDate
 from django.utils import timezone
 
@@ -88,10 +88,42 @@ def preview_day(token, day_string):
 def apply_day(token, day_string, actor):
     lock_catalogue(STATION)
     lock_station(STATION)
-    return _process_day(token, day_string, actor=actor)
+    return _process_day(token, day_string, actor=actor, persist=True)
 
 
-def _process_day(token, day_string, actor=None):
+def autonomous_scope(show):
+    # Never consume a potentially valid receipt explicitly routed to another show.
+    # A closed-show receipt, however, can be classified without awarding a ballot.
+    return pending().filter(
+        Q(intended_show__isnull=True) | Q(intended_show=show) | Q(reason="show_closed")
+    )
+
+
+@transaction.atomic
+def autonomous_batch(batch_size=200, grace_minutes=5):
+    """Process a bounded oldest-first batch with the same locks as manual recovery."""
+    lock_catalogue(STATION)
+    lock_station(STATION)
+    try:
+        show = target_show()
+    except ValueError:
+        return {"assessed": 0, "votes": 0}
+    now = timezone.now()
+    if not show.accepts_at(now):
+        return {"assessed": 0, "votes": 0}
+    cutoff = now - timedelta(minutes=grace_minutes)
+    scope = autonomous_scope(show).filter(received_at__lte=cutoff)
+    first = scope.order_by("received_at", "pk").first()
+    if first is None:
+        return {"assessed": 0, "votes": 0}
+    maximum = scope.aggregate(n=Max("pk"))["n"]
+    token = signing.dumps({"show": show.pk, "through": maximum}, salt=SALT)
+    return _process_day(token, timezone.localdate(first.received_at).isoformat(),
+                        persist=True, autonomous=True, cutoff=cutoff, batch_size=batch_size)
+
+
+def _process_day(token, day_string, actor=None, persist=False, autonomous=False,
+                 cutoff=None, batch_size=200):
     try:
         payload = signing.loads(token, salt=SALT, max_age=3600)
     except signing.BadSignature as exc:
@@ -103,8 +135,10 @@ def _process_day(token, day_string, actor=None):
     tz = timezone.get_current_timezone()
     start = timezone.make_aware(datetime.combine(day, time.min), tz)
     end = timezone.make_aware(datetime.combine(day+timedelta(days=1), time.min), tz)
-    rows = list(pending().filter(pk__lte=payload["through"], received_at__gte=start,
-        received_at__lt=end).order_by("received_at","pk"))
+    queryset = autonomous_scope(show).filter(received_at__lte=cutoff) if autonomous else pending()
+    queryset = queryset.filter(pk__lte=payload["through"], received_at__gte=start,
+        received_at__lt=end).order_by("received_at","pk")
+    rows = list(queryset[:batch_size] if autonomous else queryset)
     index, ids = index_for(show)
     policy = voting_rules_for_station(STATION)
     show_limit = min(5, show.daily_limit)
@@ -133,6 +167,7 @@ def _process_day(token, day_string, actor=None):
     counts, additions, sample = Counter(), Counter(), []
     excluded = Counter()
     planned = []
+    dispositions = []
     proposed_keys = {}
     from .adaptive_learning import allowed_in_edition
     from .models import create_match_key
@@ -149,23 +184,29 @@ def _process_day(token, day_string, actor=None):
         if (row.reason != "missing_or_unknown_code" or row.intended_show_id not in (None,show.pk)
                 or finalized or not received_open(row.received_at)):
             counts["outside_voting_window_or_other_show"] += 1
+            dispositions.append((row, "auto_excluded", "outside_voting_window_or_other_show"))
             continue
         identity = (row.provider,row.message_id)
         if identity in existing:
             counts["already_processed"] += 1
+            dispositions.append((row, "auto_excluded", "already_processed"))
             continue
         who = singer_identity(vote_source(row.provider),row.sender)
         if not who or identity in flagged or (who[0] == "phone" and who[1] in blocked):
             counts["blocked_flagged_or_unknown_sender"] += 1
+            dispositions.append((row, "auto_excluded", "blocked_flagged_or_unknown_sender"))
             continue
         matches, unresolved = index.extract(row.text)
         if not matches:
             counts["unmatched_or_ambiguous"] += 1
+            dispositions.append((row, "auto_unmatched", "unmatched_or_ambiguous"))
             continue
         accepted = []
-        if actor is not None and not row.sender:
+        if persist and not row.sender:
             counts["blocked_flagged_or_unknown_sender"] += 1
+            dispositions.append((row, "auto_excluded", "blocked_flagged_or_unknown_sender"))
             continue
+        row_exclusions = Counter()
         for song_id, score, basis in matches:
             artist,title = index.records[song_id]
             key = create_match_key(artist,title)
@@ -173,13 +214,16 @@ def _process_day(token, day_string, actor=None):
             if (key in mapped and ids.get(mapped[key], mapped[key]) != song_id
                     or key in proposed_keys and proposed_keys[key] != song_id):
                 excluded["mapping_conflict"] += 1
+                row_exclusions["mapping_conflict"] += 1
                 unresolved += 1
                 continue
             if song_id in known[who] or key in known[who]:
                 excluded["repeat_song"] += 1
+                row_exclusions["repeat_song"] += 1
                 continue
             if prior[who] >= show_limit or (station_limit is not None and station_prior[who] >= station_limit):
                 excluded["daily_limit"] += 1
+                row_exclusions["daily_limit"] += 1
                 continue
             if enforce:
                 # Check receipt-time locked eligible lists using the existing policy.
@@ -188,6 +232,7 @@ def _process_day(token, day_string, actor=None):
                                  created_at=row.received_at)
                 if not allowed_in_edition(ballot,CleanedSong.objects.get(pk=song_id)):
                     excluded["edition_ineligible"] += 1
+                    row_exclusions["edition_ineligible"] += 1
                     unresolved += 1
                     continue
             proposed_keys[key] = song_id
@@ -200,10 +245,16 @@ def _process_day(token, day_string, actor=None):
         if accepted:
             planned.append((row, who, accepted, unresolved))
             existing.add(identity)
+        else:
+            uncertain = unresolved or row_exclusions["mapping_conflict"]
+            dispositions.append((row, "auto_unmatched" if uncertain else "auto_excluded",
+                                 dict(row_exclusions) or "unmatched_or_ambiguous"))
         if accepted and len(sample)<5:
             sample.append({"receipt_id":row.pk,"matches":accepted})
-    if actor is not None:
+    if persist:
         record_recovered(planned, show, day, actor, payload["through"])
+    if autonomous:
+        record_dispositions(dispositions, show, day, payload["through"])
     return {"day":day_string,"assessed":len(rows),"counts":dict(counts),"exclusions":dict(excluded),
             "votes":sum(additions.values()),
             "songs":[{"id":pk,"artist":index.records[pk][0],"title":index.records[pk][1],"votes":n}
@@ -278,3 +329,20 @@ def record_recovered(planned, show, day, actor, through_id):
         }))
     UnassignedVote.objects.bulk_update(resolved, ["state", "resolved_show"], batch_size=500)
     ReviewAudit.objects.bulk_create(audits, batch_size=500)
+
+
+def record_dispositions(dispositions, show, day, through_id):
+    """Keep original held receipts and explicit reasons; never manufacture ballots."""
+    if not dispositions:
+        return
+    rows, audits = [], []
+    for row, state, reason in dispositions:
+        row.state = state
+        rows.append(row)
+        audits.append(ReviewAudit(station=STATION, action="nfm50_auto_disposition", details={
+            "unassigned_id": row.pk, "chart_show_id": show.pk, "state": state,
+            "reason": reason, "original_reason": row.reason, "vote_date": day.isoformat(),
+            "through_id": through_id, "ballot_ids": [],
+        }))
+    UnassignedVote.objects.bulk_update(rows, ["state"], batch_size=200)
+    ReviewAudit.objects.bulk_create(audits, batch_size=200)
