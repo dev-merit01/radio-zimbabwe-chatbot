@@ -75,6 +75,63 @@
       recoveryRunning = false;
     }
   }
+
+  async function previewNfm50() {
+    if (recoveryRunning) return;
+    recoveryRunning = true;
+    const station = stationId;
+    const totals = {}, exclusions = {}, songs = {};
+    let assessed = 0, votes = 0;
+    const status = (text) => {
+      const el = document.getElementById("nfm50-recovery-status");
+      if (el) el.textContent = text;
+    };
+    try {
+      status("Preparing the recovery preview…");
+      const plan = await api("workspace/unassigned/nfm50-preview", {});
+      for (const day of plan.days) {
+        if (stationId !== station) throw new Error("Station changed. Start a new preview.");
+        const slice = await api("workspace/unassigned/nfm50-preview", {token: plan.token, day});
+        assessed += slice.assessed;
+        votes += slice.votes;
+        for (const [key, n] of Object.entries(slice.counts)) totals[key] = (totals[key] || 0) + n;
+        for (const [key, n] of Object.entries(slice.exclusions)) exclusions[key] = (exclusions[key] || 0) + n;
+        for (const song of slice.songs) {
+          if (!songs[song.id]) songs[song.id] = {...song, votes: 0};
+          songs[song.id].votes += song.votes;
+        }
+        status(num(assessed) + " of " + num(plan.messages) + " messages assessed; " + num(votes) + " proposed votes. No votes applied.");
+      }
+      const results = Object.values(songs).sort((a,b) => b.votes-a.votes);
+      const labels = {
+        recoverable: "Fully recoverable messages",
+        partially_recoverable: "Partially recoverable messages",
+        unmatched_or_ambiguous: "Unmatched / ambiguous messages",
+        no_new_eligible_votes: "Messages with no additional eligible votes",
+        outside_voting_window_or_other_show: "Outside voting window or explicitly for another show",
+        already_processed: "Already processed",
+        blocked_flagged_or_unknown_sender: "Blocked, flagged or unidentified senders",
+        repeat_song: "Repeat song votes excluded",
+        daily_limit: "Daily limit exclusions",
+        edition_ineligible: "Ineligible songs"
+      };
+      const summary = (obj) => Object.entries(obj).map(([key,n]) => '<p>' + esc(labels[key] || key) + ': <strong>' + num(n) + '</strong></p>').join("");
+      status("Preview complete. " + num(votes) + " proposed votes; no votes applied.");
+      modal("National FM Top 50 recovery preview",
+        '<p><strong>' + num(assessed) + '</strong> of ' + num(plan.messages) + ' held messages assessed through receipt ' + num(plan.through_id) +
+        '. <strong>' + num(votes) + '</strong> additional votes proposed, maximum ' + num(plan.daily_limit) + ' distinct songs per listener per day.</p>' +
+        '<p>Read-only preview. Existing votes and review records have not changed. New arrivals are excluded; re-preview before applying.</p>' +
+        summary(totals) + summary(exclusions) +
+        '<h3>Proposed votes by song</h3>' +
+        table(["Song", "Additional votes"], results.map(song => '<tr><td>' + esc(song.title) + ' — ' + esc(song.artist) + '</td><td>' + num(song.votes) + '</td></tr>').join("")));
+    } catch (error) {
+      status("Preview incomplete. No votes applied. " + error.message);
+      throw error;
+    } finally {
+      recoveryRunning = false;
+    }
+  }
+
   const receiptDate = new Intl.DateTimeFormat("en-GB", {day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Harare"});
   const receiptTime = new Intl.DateTimeFormat("en-GB", {hour: "2-digit", minute: "2-digit", timeZone: "Africa/Harare"});
   let reportPeriod = "today";
@@ -863,6 +920,7 @@
               '<p>Review the message and choose its chart show, or dismiss it.</p>' +
               (showsData.station === "radio_zimbabwe" && showsData.is_admin ?
                 btn("Preview vote recovery", "recover-held") + btn("Review suggested matches", "recover-suggestions") + btn("Check counted recovery votes", "recovery-audit") + '<p id="recovery-status" role="status"></p>' : '') +
+              (showsData.station === "national_fm" && showsData.is_admin ? btn("Preview intelligent Top 50 recovery", "nfm50-preview") + '<p id="nfm50-recovery-status" role="status"></p>' : '') +
               (waiting.items.length
                 ? '<div class="show-queue-table">' + table(
                     ["Vote text", "Received (CAT)", "Intended chart", "Reason", "Actions"],
@@ -1726,6 +1784,10 @@
       modal(showPolicyEnabled ? "Disable mandatory voting codes" : "Enable mandatory voting codes",
         "<p>When codes are required, unrecognised messages will be held for review with no WhatsApp reply. Announce the voting codes before enabling this rule.</p>",
         () => api("workspace/shows/routing", {require_codes: !showPolicyEnabled}));
+      return;
+    }
+    if (action === "nfm50-preview") {
+      await previewNfm50();
       return;
     }
     if (action === "recovery-audit") {

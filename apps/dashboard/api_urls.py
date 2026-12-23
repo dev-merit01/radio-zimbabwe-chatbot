@@ -40,6 +40,7 @@ urlpatterns = [
     path("workspace/unassigned", show_management.unassigned_list),
     path("workspace/unassigned/recovery-audit", show_management.recovery_count_audit),
     path("workspace/unassigned/recover", show_management.recover_held_batch),
+    path("workspace/unassigned/nfm50-preview", show_management.preview_nfm50_recovery),
     path("workspace/unassigned/assign", show_management.assign_unassigned, name="assign_unassigned"),
     path("workspace/unassigned/dismiss", show_management.dismiss_unassigned, name="dismiss_unassigned"),
     path("workspace/sender-block", show_management.change_sender_block),

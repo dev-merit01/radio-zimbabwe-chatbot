@@ -764,3 +764,20 @@ def recovery_count_audit(request):
             with connection.cursor() as cursor:
                 cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         return JsonResponse(count_audit(target_show()))
+
+
+@require_POST
+@api_access("admin", station_admin_right="review")
+def preview_nfm50_recovery(request):
+    """Preview authentic held National FM receipts; never record votes."""
+    from apps.voting.nfm_recovery import STATION, manifest, preview_day
+    if get_active_station(request) != STATION or not request.user.is_superuser:
+        return JsonResponse({"error": "National FM super administrator access required."}, status=403)
+    data = json.loads(request.body)
+    if data.get("apply") is not None:
+        raise ValueError("This endpoint is preview only.")
+    if "token" not in data:
+        return JsonResponse(manifest())
+    if not isinstance(data.get("token"), str) or not isinstance(data.get("day"), str):
+        raise ValueError("Invalid preview day.")
+    return JsonResponse(preview_day(data["token"], data["day"]))
