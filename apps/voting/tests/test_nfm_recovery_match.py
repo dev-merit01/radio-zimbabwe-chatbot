@@ -39,3 +39,16 @@ class NfmRecoveryMatchTests(unittest.TestCase):
 
     def test_feature_credit_omitted_and_misspelled(self):
         self.assertEqual(self.matches("Mathius Mhere Bvunza Mweya"), [6])
+
+    def test_local_language_and_conjunction(self):
+        self.assertEqual(self.matches("ndiri kuvhotera Mudododo uye Tumazano"), [1,3])
+        self.assertEqual(self.matches("ngiyavotela Daka"), [4])
+        self.assertEqual(self.matches("Mark Sei Zvichidaro"), [2])
+        self.assertEqual(self.matches("Daka and nonsense"), [])
+        self.assertEqual(self.matches("Home"), [])
+
+    def test_phonetic_variant_requires_unique_title(self):
+        index = RecoveryIndex([(10, "Example Artist", "Nhepfutepfu")])
+        self.assertEqual(index.extract("Nhefutefu")[0][0][0], 10)
+        ambiguous = RecoveryIndex([(10, "Artist A", "Nhepfutepfu"), (11, "Artist B", "Nhefutefu")])
+        self.assertEqual(ambiguous.extract("Nhephutefuu")[0], [])
