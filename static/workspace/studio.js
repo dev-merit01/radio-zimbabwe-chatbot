@@ -120,10 +120,21 @@
       modal("National FM Top 50 recovery preview",
         '<p><strong>' + num(assessed) + '</strong> of ' + num(plan.messages) + ' held messages assessed through receipt ' + num(plan.through_id) +
         '. <strong>' + num(votes) + '</strong> additional votes proposed, maximum ' + num(plan.daily_limit) + ' distinct songs per listener per day.</p>' +
-        '<p>Read-only preview. Existing votes and review records have not changed. New arrivals are excluded; re-preview before applying.</p>' +
+        '<p>Read-only preview. Existing votes and review records have not changed. New arrivals are excluded. Applying rechecks each receipt against the current catalogue, existing ballots and the daily limit.</p>' +
         summary(totals) + summary(exclusions) +
         '<h3>Proposed votes by song</h3>' +
-        table(["Song", "Additional votes"], results.map(song => '<tr><td>' + esc(song.title) + ' — ' + esc(song.artist) + '</td><td>' + num(song.votes) + '</td></tr>')));
+        table(["Song", "Additional votes"], results.map(song => '<tr><td>' + esc(song.title) + ' — ' + esc(song.artist) + '</td><td>' + num(song.votes) + '</td></tr>')),
+        votes ? async () => {
+          if (stationId !== station) throw new Error("Station changed. Start a new preview.");
+          let applied = 0, processed = 0;
+          for (const day of plan.days) {
+            const slice = await api("workspace/unassigned/nfm50-preview", {token: plan.token, day, apply: true});
+            applied += slice.votes;
+            processed += (slice.counts.recoverable || 0) + (slice.counts.partially_recoverable || 0);
+            $("modal-error").textContent = num(applied) + " votes applied so far.";
+          }
+          return {message: num(applied) + " recovered votes applied from " + num(processed) + " messages."};
+        } : null, "Apply eligible recovered votes");
     } catch (error) {
       status("Preview incomplete. No votes applied. " + error.message);
       throw error;
