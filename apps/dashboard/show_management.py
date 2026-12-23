@@ -769,15 +769,17 @@ def recovery_count_audit(request):
 @require_POST
 @api_access("admin", station_admin_right="review")
 def preview_nfm50_recovery(request):
-    """Preview authentic held National FM receipts; never record votes."""
-    from apps.voting.nfm_recovery import STATION, manifest, preview_day
+    """Preview or apply authentic held National FM receipts, for super admins."""
+    from apps.voting.nfm_recovery import STATION, manifest, preview_day, apply_day
     if get_active_station(request) != STATION or not request.user.is_superuser:
         return JsonResponse({"error": "National FM super administrator access required."}, status=403)
     data = json.loads(request.body)
-    if data.get("apply") is not None:
-        raise ValueError("This endpoint is preview only.")
+    if data.get("apply") is not None and data.get("apply") is not True:
+        raise ValueError("Invalid recovery action.")
     if "token" not in data:
         return JsonResponse(manifest(data.get("through_id")))
     if not isinstance(data.get("token"), str) or not isinstance(data.get("day"), str):
         raise ValueError("Invalid preview day.")
+    if data.get("apply") is True:
+        return JsonResponse(apply_day(data["token"], data["day"], request.user))
     return JsonResponse(preview_day(data["token"], data["day"]))
