@@ -123,7 +123,7 @@
         '<p>Read-only preview. Existing votes and review records have not changed. New arrivals are excluded; re-preview before applying.</p>' +
         summary(totals) + summary(exclusions) +
         '<h3>Proposed votes by song</h3>' +
-        table(["Song", "Additional votes"], results.map(song => '<tr><td>' + esc(song.title) + ' — ' + esc(song.artist) + '</td><td>' + num(song.votes) + '</td></tr>').join("")));
+        table(["Song", "Additional votes"], results.map(song => '<tr><td>' + esc(song.title) + ' — ' + esc(song.artist) + '</td><td>' + num(song.votes) + '</td></tr>')));
     } catch (error) {
       status("Preview incomplete. No votes applied. " + error.message);
       throw error;
