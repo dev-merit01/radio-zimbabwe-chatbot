@@ -26,7 +26,7 @@ CONJUNCTION = re.compile(r"\s+(?:and|uye|kanye le)\s+|\s*[+&]\s*", re.I)
 def phonetic(s):
     # A small, language-agnostic spelling-variant fingerprint. Never a vote by itself.
     s = compact(s)
-    for old, new in (("ph", "f"), ("kh", "k"), ("th", "t")):
+    for old, new in (("ph", "f"), ("pf", "f"), ("kh", "k"), ("th", "t")):
         s = s.replace(old, new)
     return re.sub(r"(.)\1+", r"\1", s)
 
