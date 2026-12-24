@@ -2,8 +2,8 @@
 
 RECORDINGS = (
     ("Mudododo", "Taruvinga Manjokota", 27678),
-    ("Sei Zvichidaro", "Mark Ngwazi", 25247),
-    ("Daka", "Jnr Spragga", 23029),
+    ("Daka", "Jnr Spragga", 25247),
+    ("Sei Zvichidaro", "Mark Ngwazi", 23029),
     ("Tumazano", "Simon Mutambi", 21007),
     ("Yadeuka Yadeuka", "King Alpha", 19161),
     ("Lydia", "Mr Favor", 17478),
