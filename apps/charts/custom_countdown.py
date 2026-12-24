@@ -37,7 +37,7 @@ def select_pins(ranking, titles):
 
 
 def build_countdown(ranking, config, limit):
-    """Pinned editorial order, then descending original votes. No duplicates."""
+    """Pinned editorial order, then descending scores from the chosen basis."""
     if not config or not config.get("pins"):
         return None
     # The supplied ranking has already applied eligible-recording alias and ballot deduplication.
@@ -64,14 +64,23 @@ def build_countdown(ranking, config, limit):
     rows = [{"rank": rank, "title": music_name(song.title), "artists": music_name(song.artist),
              "points": count * multiplier}
             for rank, (song, count) in enumerate((pinned + remaining)[:limit], 1)]
-    return {"multiplier": multiplier, "pinned_count": len(config["pins"]),
+    return {"multiplier": multiplier, "score_basis": config.get("score_basis", "verified"),
+            "pinned_count": len(config["pins"]),
             "missing": missing, "rows": rows, "pins": config["pins"]}
 
 
-def countdown_for_show(show, start, end, limit, counts):
+def countdown_for_show(show, start, end, limit, counts, *, bonuses=None, station_weight=1):
     config = show.custom_countdown
     if show.kind != "year_end" or not config or config.get("period_start") != start.isoformat():
         return None
     from apps.charts.show_rankings import ranked_songs
-    ranking = ranked_songs(show, start, end, len(counts), counts=counts, bonuses={}, multiplier=1)
+    # Use the same aliased counts and adjustments as the ordinary chart; never mutate votes.
+    use_chart_score = config.get("score_basis") == "chart_score"
+    bonuses = (bonuses or {}) if use_chart_score else {}
+    weight = station_weight if use_chart_score else 1
+    ranking = ranked_songs(show, start, end, len(counts), counts=counts, bonuses=bonuses, multiplier=weight)
+    if use_chart_score:
+        from apps.charts.multiplier import score_for_votes
+        ranking = [(song, score_for_votes(count, weight) + bonuses.get(song.pk, 0))
+                   for song, count in ranking]
     return build_countdown(ranking, config, limit)
