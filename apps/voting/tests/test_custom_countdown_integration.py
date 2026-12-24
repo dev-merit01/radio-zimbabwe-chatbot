@@ -28,12 +28,12 @@ class CustomCountdownIntegrationTests(TestCase):
         b = CleanedSong.objects.create(station="national_fm", artist="B", title="Song B", status="verified")
         counts = {a.pk: 10, b.pk: 3}
         url = "/api/workspace/custom-countdown"
-        def configure(titles, multiplier=3):
+        def configure(titles, multiplier=3, score_basis="verified"):
             return self.client.post(url, json.dumps({"show_id": show.pk, "titles": titles,
-                                                    "multiplier": multiplier}), content_type="application/json")
-        with patch("apps.charts.show_rankings.show_totals", return_value=(counts, {})), \
-             patch("apps.dashboard.views.show_totals", return_value=(counts, {})), \
-             patch("apps.charts.publishing.show_totals", return_value=(counts, {})):
+                                                    "multiplier": multiplier, "score_basis": score_basis}), content_type="application/json")
+        with patch("apps.charts.show_rankings.show_totals", return_value=(counts, {a.pk: 4})), \
+             patch("apps.dashboard.views.show_totals", return_value=(counts, {a.pk: 4})), \
+             patch("apps.charts.publishing.show_totals", return_value=(counts, {a.pk: 4})):
             self.assertEqual(configure(["Song B", "Song B"]).status_code, 400)
             self.assertEqual(configure(["Song B"], multiplier=1.5).status_code, 400)
             response = configure(["Song B"])
@@ -44,6 +44,12 @@ class CustomCountdownIntegrationTests(TestCase):
             self.assertEqual([r["title"] for r in live["top100"]], ["Song A", "Song B"])
             self.assertEqual([r["count"] for r in live["top100"]], [10, 3])
             self.assertEqual([r["points"] for r in live["custom_countdown"]["rows"]], [9, 30])
+            self.assertEqual(configure(["Song B"], score_basis="invalid").status_code, 400)
+            self.assertEqual(configure(["Song B"], score_basis="chart_score").status_code, 200)
+            live = self.client.get("/api/chart/today", {"show_id": show.pk}).json()
+            self.assertEqual([r["points"] for r in live["custom_countdown"]["rows"]], [9, 42])
+            self.assertEqual(live["custom_countdown"]["score_basis"], "chart_score")
+            self.assertEqual([r["count"] for r in live["top100"]], [10, 3])
             start = campaign_local_dates(show)[0]
             archive, created = _publish(show.station, start, today, admin, 50,
                                          year_end=True, chart_show=show)
