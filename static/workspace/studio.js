@@ -300,12 +300,13 @@
   let activeCustomCountdown = null;
   function customCountdownTable(custom) {
     if (!custom) return "";
+    const basis = custom.score_basis === "chart_score" ? "existing chart scores (including adjustments)" : "verified listener votes";
     return '<p class="hint">Custom countdown · First ' + num(custom.pinned_count) +
-      ' positions manually ordered; remaining positions follow verified votes. Points are weighted ×' +
-      num(custom.multiplier) + '.</p>' +
+      ' positions manually ordered; remaining positions follow ' + basis + '. Custom points = ' + basis + ' ×' +
+      num(custom.multiplier) + '; these are not raw listener votes.</p>' +
       (custom.missing.length ? '<p role="alert">Pinned recordings no longer available: ' +
         custom.missing.map(esc).join(", ") + '. Review the order before broadcast.</p>' : '') +
-      table(["Position", "Song", "Weighted points (×" + num(custom.multiplier) + ")"],
+      table(["Position", "Song", "Custom points"],
         custom.rows.map(r => '<tr><td class="chart-rank">#' + num(r.rank) + '</td><td><strong>' +
           esc(r.title) + '</strong><br><small>' + esc(r.artists) +
           '</small></td><td class="vote-count">' + num(r.points) + '</td></tr>'));
@@ -1800,15 +1801,17 @@
       const pins = activeCustomCountdown?.pins || [];
       const labels = pins.map(pin => pin.artist + " | " + pin.title).join("\n");
       modal("Configure custom countdown",
-        '<p>Pin songs in broadcast order, one title per line. Remaining positions are filled by verified listener votes. This does not change the vote ledger or the automatic chart.</p>' +
+        '<p>Pin songs in broadcast order, one title per line. Remaining positions follow the selected score basis. This does not change the vote ledger or the automatic chart.</p>' +
         '<label class="field">Pinned song order<textarea required rows="12" name="titles">' + esc(labels) + '</textarea></label>' +
         '<p class="hint">For ambiguous titles use Artist | Song.</p>' +
+        '<label class="field">Score basis<select name="score_basis"><option value="verified">Verified listener votes</option><option value="chart_score"' + (activeCustomCountdown?.score_basis === "chart_score" ? " selected" : "") + '>Existing chart scores (including adjustments)</option></select></label>' +
         '<label class="field">Points multiplier<input name="multiplier" type="number" min="1" max="10" required value="' +
         num(activeCustomCountdown?.multiplier || 1) + '"></label>',
         fields => api("workspace/custom-countdown", {
           show_id: showId,
           titles: String(fields.get("titles")).split(/\r?\n/).map(s => s.trim()).filter(Boolean),
           multiplier: Number(fields.get("multiplier")),
+          score_basis: String(fields.get("score_basis")),
         }));
       return;
     }
