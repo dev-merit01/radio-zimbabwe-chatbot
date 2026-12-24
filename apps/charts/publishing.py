@@ -178,7 +178,7 @@ def _publish(station, start, end, actor, size, chart_date=None, year_end=False, 
             unique_songs = len(counts)
             total_bonus = sum(bonuses.get(pk, 0) for pk in counts)
             totals = ranked_songs(show, start, end, size, counts=counts, bonuses=bonuses, multiplier=multiplier)
-            custom_countdown = countdown_for_show(show, start, end, size, counts)
+            custom_countdown = countdown_for_show(show, start, end, size, counts, bonuses=bonuses, station_weight=multiplier)
         if not totals and closed_at is None:
             raise ValueError("No verified votes exist for that chart show and period.")
 
