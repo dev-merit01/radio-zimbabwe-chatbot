@@ -91,6 +91,8 @@ def _publish(station, start, end, actor, size, chart_date=None, year_end=False, 
         year, week = end.year, 0
     with transaction.atomic():
         lock_station(station)
+        # A closure may have loaded the show before its latest countdown settings were saved.
+        show.refresh_from_db(fields=["custom_countdown"])
         existing_charts = WeeklyChart.objects.filter(
             station=station, chart_show=show, year=year, is_year_end=year_end,
         )
