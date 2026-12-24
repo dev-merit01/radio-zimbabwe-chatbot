@@ -583,13 +583,16 @@ def save_custom_countdown(request):
             multiplier = data.get("multiplier", 1)
             if type(multiplier) is not int or not 1 <= multiplier <= 10:
                 raise ValueError("Choose a points multiplier from 1 to 10.")
+            score_basis = data.get("score_basis", "verified")
+            if score_basis not in ("verified", "chart_score"):
+                raise ValueError("Choose a valid custom score basis.")
             counts, _ = show_totals(show, start, min(today, end) if end else today)
             ranking = ranked_songs(show, start, today, len(counts), counts=counts, bonuses={}, multiplier=1)
             pins = select_pins(ranking, data.get("titles"))
             if len(pins) > show.chart_size:
                 raise ValueError("Too many pinned songs for this chart.")
             show.custom_countdown = {"period_start": start.isoformat(),
-                                     "multiplier": multiplier, "pins": pins}
+                                     "multiplier": multiplier, "pins": pins, "score_basis": score_basis}
         show.save(update_fields=["custom_countdown", "updated_at"])
         ReviewAudit.objects.create(station=station, actor=request.user, action="custom_countdown",
                                    details={"show": show.pk, "before": previous, "after": show.custom_countdown})
@@ -620,7 +623,8 @@ def export_chart(request):
         custom = data.get("custom_countdown")
         if not custom:
             return JsonResponse({"error": "No custom countdown is available."}, status=404)
-        headers = ["Custom position", "Title", "Artist", "Weighted points (x" + str(custom["multiplier"]) + ")"]
+        basis = "chart scores including adjustments" if custom.get("score_basis") == "chart_score" else "verified votes"
+        headers = ["Custom position", "Title", "Artist", "Custom points (" + basis + " x" + str(custom["multiplier"]) + ")"]
         return chart_workbook(headers, [[r["rank"], r["title"], r["artists"], r["points"]] for r in custom["rows"]])
     rows = data.get("entries", data.get("top100", []))
 
