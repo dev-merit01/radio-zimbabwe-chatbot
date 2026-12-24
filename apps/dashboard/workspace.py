@@ -554,6 +554,48 @@ def publish(request):
     return JsonResponse({"ok": True, "id": chart.id, "created": created})
 
 
+@require_POST
+@api_access("admin")
+def save_custom_countdown(request):
+    from django.db import transaction
+    from apps.charts.custom_countdown import select_pins
+    from apps.charts.show_rankings import ranked_songs, show_totals
+    from apps.voting.models import ChartShow, WeeklyChart
+    from apps.voting.pipeline import lock_station
+
+    data = json.loads(request.body)
+    station = get_active_station(request)
+    selected = station_show(station, data.get("show_id"), user=request.user, request=request)
+    today = timezone.localdate()
+    with transaction.atomic():
+        lock_station(station)
+        show = ChartShow.objects.select_for_update().get(pk=selected.pk, station=station)
+        if show.kind != "year_end" or not show.accepts_at(timezone.now()):
+            raise ValueError("Custom countdowns can be configured for open annual campaigns only.")
+        start, end = campaign_local_dates(show)
+        start = start or date(today.year, 1, 1)
+        if WeeklyChart.objects.filter(chart_show=show, year=today.year, is_year_end=True, is_finalized=True).exists():
+            raise ValueError("This edition has already been archived.")
+        previous = show.custom_countdown
+        if data.get("clear") is True:
+            show.custom_countdown = {}
+        else:
+            multiplier = data.get("multiplier", 1)
+            if type(multiplier) is not int or not 1 <= multiplier <= 10:
+                raise ValueError("Choose a points multiplier from 1 to 10.")
+            counts, _ = show_totals(show, start, min(today, end) if end else today)
+            ranking = ranked_songs(show, start, today, len(counts), counts=counts, bonuses={}, multiplier=1)
+            pins = select_pins(ranking, data.get("titles"))
+            if len(pins) > show.chart_size:
+                raise ValueError("Too many pinned songs for this chart.")
+            show.custom_countdown = {"period_start": start.isoformat(),
+                                     "multiplier": multiplier, "pins": pins}
+        show.save(update_fields=["custom_countdown", "updated_at"])
+        ReviewAudit.objects.create(station=station, actor=request.user, action="custom_countdown",
+                                   details={"show": show.pk, "before": previous, "after": show.custom_countdown})
+    return JsonResponse({"ok": True})
+
+
 @api_access()
 def export_chart(request):
     if access_for(request.user) and not permitted(request.user, "export"):
@@ -574,6 +616,12 @@ def export_chart(request):
     if response.status_code != 200:
         return response
     data = json.loads(response.content)
+    if request.GET.get("custom") == "1":
+        custom = data.get("custom_countdown")
+        if not custom:
+            return JsonResponse({"error": "No custom countdown is available."}, status=404)
+        headers = ["Custom position", "Title", "Artist", "Weighted points (x" + str(custom["multiplier"]) + ")"]
+        return chart_workbook(headers, [[r["rank"], r["title"], r["artists"], r["points"]] for r in custom["rows"]])
     rows = data.get("entries", data.get("top100", []))
 
     multiplier = data.get("chart", data).get("vote_multiplier", 1)

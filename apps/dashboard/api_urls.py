@@ -68,6 +68,7 @@ urlpatterns = [
     path("workspace/retry", workspace.retry_failed),
     path("workspace/audit", workspace.audit),
     path("workspace/publish", workspace.publish),
+    path("workspace/custom-countdown", workspace.save_custom_countdown),
     path("workspace/export", workspace.export_chart),
     path('chart/today', chart_today, name='chart_today'),
     path('chart/archives', chart_archives, name='chart_archives'),
