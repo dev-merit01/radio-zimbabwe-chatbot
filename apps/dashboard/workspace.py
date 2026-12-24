@@ -624,7 +624,9 @@ def export_chart(request):
         if not custom:
             return JsonResponse({"error": "No custom countdown is available."}, status=404)
         basis = "chart scores including adjustments" if custom.get("score_basis") == "chart_score" else "verified votes"
-        headers = ["Custom position", "Title", "Artist", "Custom points (" + basis + " x" + str(custom["multiplier"]) + ")"]
+        actual_votes = custom.get("score_basis", "verified") == "verified" and custom["multiplier"] == 1
+        label = "Votes" if actual_votes else f"Custom points ({basis} x{custom['multiplier']})"
+        headers = ["Custom position", "Title", "Artist", label]
         return chart_workbook(headers, [[r["rank"], r["title"], r["artists"], r["points"]] for r in custom["rows"]])
     rows = data.get("entries", data.get("top100", []))
 
