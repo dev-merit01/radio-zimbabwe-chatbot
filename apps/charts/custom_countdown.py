@@ -1,0 +1,77 @@
+"""Editorial countdowns: never change the vote ledger or official rankings."""
+from unicodedata import normalize
+
+
+def key_part(value):
+    return " ".join(normalize("NFKC", value).casefold().split())
+
+
+def recording_key(song):
+    return key_part(song.artist), key_part(song.title)
+
+
+def select_pins(ranking, titles):
+    """Resolve exactly one voted recording for each user-entered title."""
+    if not isinstance(titles, list) or not titles or len(titles) > 50:
+        raise ValueError("Enter between 1 and 50 song titles.")
+    pins = []
+    used = set()
+    for title in titles:
+        if not isinstance(title, str) or not title.strip():
+            raise ValueError("Each pinned title must be non-empty.")
+        # Optionally disambiguate with Artist | Song.
+        artist, sep, name = title.partition("|")
+        if not sep:
+            name, artist = title, ""
+        candidates = {recording_key(song): song for song, _ in ranking
+                      if key_part(song.title) == key_part(name)
+                      and (not artist or key_part(song.artist) == key_part(artist))}
+        if len(candidates) != 1:
+            raise ValueError(f"Expected one voted recording for {title!r}; use Artist | Song if ambiguous.")
+        key, song = next(iter(candidates.items()))
+        if key in used:
+            raise ValueError(f"Duplicate pinned recording: {title}")
+        used.add(key)
+        pins.append({"artist": song.artist, "title": song.title})
+    return pins
+
+
+def build_countdown(ranking, config, limit):
+    """Pinned editorial order, then descending original votes. No duplicates."""
+    if not config or not config.get("pins"):
+        return None
+    # The supplied ranking has already applied eligible-recording alias and ballot deduplication.
+    by_key = {}
+    for song, count in ranking:
+        by_key.setdefault(recording_key(song), (song, count))
+    pinned = []
+    missing = []
+    used = set()
+    for pin in config["pins"]:
+        key = key_part(pin["artist"]), key_part(pin["title"])
+        if key in used:
+            continue
+        used.add(key)
+        if key not in by_key:
+            missing.append(pin["title"])
+            continue
+        pinned.append(by_key[key])
+    # Preserve AirVote's established vote-ranking tie order instead of using a new tie rule.
+    remaining = sorted((pair for key, pair in by_key.items() if key not in used),
+                       key=lambda pair: -pair[1])
+    multiplier = config["multiplier"]
+    from apps.voting.presentation import music_name
+    rows = [{"rank": rank, "title": music_name(song.title), "artists": music_name(song.artist),
+             "points": count * multiplier}
+            for rank, (song, count) in enumerate((pinned + remaining)[:limit], 1)]
+    return {"multiplier": multiplier, "pinned_count": len(config["pins"]),
+            "missing": missing, "rows": rows, "pins": config["pins"]}
+
+
+def countdown_for_show(show, start, end, limit, counts):
+    config = show.custom_countdown
+    if show.kind != "year_end" or not config or config.get("period_start") != start.isoformat():
+        return None
+    from apps.charts.show_rankings import ranked_songs
+    ranking = ranked_songs(show, start, end, len(counts), counts=counts, bonuses={}, multiplier=1)
+    return build_countdown(ranking, config, limit)

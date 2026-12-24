@@ -71,6 +71,7 @@ class ChartShow(models.Model):
     daily_limit = models.PositiveSmallIntegerField(default=5)
     is_archived = models.BooleanField(default=False)
     archive_checked_through = models.DateTimeField(default=timezone.now, editable=False)
+    custom_countdown = models.JSONField(default=dict, blank=True)
     # Activated after a presenter publishes the first eligible song list.
     eligibility_enforced = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -1178,6 +1179,7 @@ class WeeklyChart(models.Model):
     )
     total_votes = models.IntegerField(default=0, help_text="Total votes for this week")
     bonus_points = models.PositiveIntegerField(default=0)
+    custom_countdown = models.JSONField(default=dict, blank=True)
     # Snapshot of the station multiplier at publication. Historical charts stay x1.
     vote_multiplier = models.PositiveSmallIntegerField(default=1)
     unique_songs = models.IntegerField(default=0, help_text="Unique songs voted for")

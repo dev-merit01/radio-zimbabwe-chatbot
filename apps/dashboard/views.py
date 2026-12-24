@@ -13,6 +13,7 @@ from apps.charts.periods import campaign_local_dates
 from apps.accounts.staff_policy import access_for, permitted
 from apps.accounts.permissions import request_presenter_show
 from apps.charts.show_rankings import ranked_songs, show_totals
+from apps.charts.custom_countdown import countdown_for_show
 from apps.charts.multiplier import station_multiplier, score_for_votes
 from apps.charts.movement import (
     previous_published_chart, published_history_ids,
@@ -113,6 +114,7 @@ def chart_today_for_show(show, limit, user=None):
         "chart_type": kind, "chart_show": show.name, "chart_show_id": show.pk,
         "comparison": comparison_metadata(previous, annual=(kind == "year_end")),
         "limit": limit, "top100": data,
+        "custom_countdown": countdown_for_show(show, start, end, limit, totals),
     }, user))
 
 
@@ -378,6 +380,7 @@ def chart_detail(request, chart_id):
                 else None,
             },
             "entries": data,
+            "custom_countdown": chart.custom_countdown or None,
         }, request.user
     ))
 

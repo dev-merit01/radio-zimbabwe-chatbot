@@ -297,6 +297,19 @@
           ).join("") + '</div>'
         : "") + '</div>';
   }
+  let activeCustomCountdown = null;
+  function customCountdownTable(custom) {
+    if (!custom) return "";
+    return '<p class="hint">Custom countdown · First ' + num(custom.pinned_count) +
+      ' positions manually ordered; remaining positions follow verified votes. Points are weighted ×' +
+      num(custom.multiplier) + '.</p>' +
+      (custom.missing.length ? '<p role="alert">Pinned recordings no longer available: ' +
+        custom.missing.map(esc).join(", ") + '. Review the order before broadcast.</p>' : '') +
+      table(["Position", "Song", "Weighted points (×" + num(custom.multiplier) + ")"],
+        custom.rows.map(r => '<tr><td class="chart-rank">#' + num(r.rank) + '</td><td><strong>' +
+          esc(r.title) + '</strong><br><small>' + esc(r.artists) +
+          '</small></td><td class="vote-count">' + num(r.points) + '</td></tr>'));
+  }
   function chart(rows, comparison = {}) {
     if (!rows.length) return empty;
     const previousLabel = comparison.label === "Previous annual chart"
@@ -409,6 +422,7 @@
       if ($("nav-pending")) $("nav-pending").textContent = num(overview.pending_songs);
       if (page === "overview") {
         const data = await read(`chart/today?limit=${chartSize}&period=${selectedShow?.kind === "year_end" ? "year_end" : chartPeriod}&show_id=${selectedShowId}`);
+        activeCustomCountdown = data.custom_countdown || null;
         const periodLabel = overview.report_period === "today" ? "Today" : overview.report_period === "week" ? "Last 7 days" : "Current voting period";
         const scopeLabel = selectedShow?.kind === "legacy" ? "Current station" : selectedShow?.name || "Current show";
         const selector = overview.report_period ? '<label class="toolbar">Reporting period <select id="overview-period">' +
@@ -429,11 +443,14 @@
         html +=
           '<div class="content-grid"><div>' +
           panel(
-            chartPeriod === "year_end" ? "Year-to-date Top " + chartSize : "Live weekly Top " + chartSize,
+            data.custom_countdown ? "Custom countdown · Top " + chartSize : chartPeriod === "year_end" ? "Year-to-date Top " + chartSize : "Live weekly Top " + chartSize,
             `<form id="chart-options" class="toolbar"><label>Period <select name="period"><option value="weekly" ${chartPeriod === "weekly" ? "selected" : ""} ${selectedShow?.kind === "year_end" ? "disabled" : ""}>Weekly chart</option><option value="year_end" ${chartPeriod === "year_end" || selectedShow?.kind === "year_end" ? "selected" : ""}>Annual countdown</option></select></label><chart-depth><label>Positions to show <input name="size" type="number" inputmode="numeric" min="1" max="100" required value="${chartSize}"></label></chart-depth><button class="button secondary">Show chart</button></form><p class="hint chart-period-meta">${esc(data.week_start)} to ${esc(data.week_end)} · Votes include any chart adjustments</p>` +
-              chartMovementSummary(data.top100, data.comparison) +
-              chart(data.top100, data.comparison),
-            permissions.can_export !== false ? `<a class="button secondary" href="/api/workspace/export?limit=${chartSize}&period=${chartPeriod}&show_id=${selectedShowId}">Save Excel sheet</a>` : "",
+              (permissions.is_admin && selectedShow?.kind === "year_end" ? btn("Configure custom countdown", "custom-countdown") : "") +
+              (data.custom_countdown ? customCountdownTable(data.custom_countdown) +
+                '<details><summary>Automatic listener-vote ranking</summary>' +
+                chartMovementSummary(data.top100, data.comparison) + chart(data.top100, data.comparison) + '</details>'
+                : chartMovementSummary(data.top100, data.comparison) + chart(data.top100, data.comparison)),
+            permissions.can_export !== false ? `<a class="button secondary" href="/api/workspace/export?limit=${chartSize}&period=${chartPeriod}&show_id=${selectedShowId}${data.custom_countdown ? "&custom=1" : ""}">Save ${data.custom_countdown ? "custom countdown" : "Excel sheet"}</a>` : "",
           ) +
           '</div><aside class="side-stack"><section class="panel activity-card"><h2>Submission activity</h2><p>Submissions received with a valid chart show code, by day.</p><canvas id="timeline" width="520" height="250" aria-label="Daily vote counts" role="img"></canvas><p id="timeline-summary" class="sr-only"></p></section>' +
           (permissions.can_review
@@ -1778,6 +1795,23 @@
         () => api("workspace/shows/archive", {id: Number(id)}));
       return;
     }
+    if (action === "custom-countdown" && permissions.is_admin) {
+      const showId = selectedShowId;
+      const pins = activeCustomCountdown?.pins || [];
+      const labels = pins.map(pin => pin.artist + " | " + pin.title).join("\n");
+      modal("Configure custom countdown",
+        '<p>Pin songs in broadcast order, one title per line. Remaining positions are filled by verified listener votes. This does not change the vote ledger or the automatic chart.</p>' +
+        '<label class="field">Pinned song order<textarea required rows="12" name="titles">' + esc(labels) + '</textarea></label>' +
+        '<p class="hint">For ambiguous titles use Artist | Song.</p>' +
+        '<label class="field">Points multiplier<input name="multiplier" type="number" min="1" max="10" required value="' +
+        num(activeCustomCountdown?.multiplier || 1) + '"></label>',
+        fields => api("workspace/custom-countdown", {
+          show_id: showId,
+          titles: String(fields.get("titles")).split(/\r?\n/).map(s => s.trim()).filter(Boolean),
+          multiplier: Number(fields.get("multiplier")),
+        }));
+      return;
+    }
     if (action === "station-multiplier" && permissions.is_admin) {
       const options = Array.from({length: 10}, (_, i) =>
         '<option value="' + (i + 1) + '"' +
@@ -1909,9 +1943,8 @@
         modal(
           (d.chart.is_year_end ? "Year-end Top 50" : "Top " + d.chart.chart_size) + " · " + (d.chart.chart_date || d.chart.week_end),
           `<p class="hint">Voting period: ${esc(d.chart.week_start)} to ${esc(d.chart.week_end)}. Saved ${esc(new Date(d.chart.finalized_at).toLocaleString())}.</p>` +
-            chartMovementSummary(d.entries, d.chart.comparison) +
-            chart(d.entries, d.chart.comparison) +
-            (permissions.can_export !== false ? `<a class="button secondary" href="/api/workspace/export?archive=${id}">Save Excel sheet</a>` : ""),
+            (d.custom_countdown ? customCountdownTable(d.custom_countdown) + '<details><summary>Automatic listener-vote ranking</summary>' + chartMovementSummary(d.entries, d.chart.comparison) + chart(d.entries, d.chart.comparison) + '</details>' : chartMovementSummary(d.entries, d.chart.comparison) + chart(d.entries, d.chart.comparison)) +
+            (permissions.can_export !== false ? `<a class="button secondary" href="/api/workspace/export?archive=${id}${d.custom_countdown ? "&custom=1" : ""}">Save ${d.custom_countdown ? "custom countdown" : "Excel sheet"}</a>` : ""),
           null,
         );
       } catch (err) {
