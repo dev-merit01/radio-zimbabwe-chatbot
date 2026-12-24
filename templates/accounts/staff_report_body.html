@@ -14,5 +14,6 @@
 <section class="report-panel"><div class="feed-heading"><h3>Incoming votes</h3><div class="feed-filters"><a {% if not counted_only %}aria-current="true"{% endif %} href="{% querystring counted=None page=None %}">All submissions</a><a {% if counted_only %}aria-current="true"{% endif %} href="{% querystring counted='1' page=None %}">Counted only</a></div></div>
 {% include "accounts/staff_feed_rows.html" with entries=feed.object_list %}
 {% if feed.has_other_pages %}<nav class="feed-pager" aria-label="Vote pages">{% if feed.has_previous %}<a href="{% querystring page=feed.previous_page_number %}">Newer</a>{% endif %}<span>Page {{ feed.number }} of {{ feed.paginator.num_pages }}</span>{% if feed.has_next %}<a href="{% querystring page=feed.next_page_number %}">Older</a>{% endif %}</nav>{% endif %}</section>
+{% elif tab == "archives" %}{% include "accounts/staff_archives.html" %}
 {% elif tab == "chart" %}{% include "accounts/staff_chart.html" %}{% else %}{% include "accounts/staff_section.html" %}{% endif %}
 </div>

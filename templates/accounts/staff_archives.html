@@ -1,0 +1,2 @@
+<p>Chart editions are saved automatically when voting closes and outstanding vote checks are complete.</p>
+{% for chart in records %}<a class="station-row" href="{% querystring show=chart.chart_show_id archive=chart.pk tab='archives' page=None %}"><div><strong>{{ chart.chart_show.name }} · Top {{ chart.chart_size }}</strong><small>{{ chart.week_start }} – {{ chart.week_end }}</small></div><span>View countdown →</span></a>{% empty %}<p>No published editions for this selection.</p>{% endfor %}

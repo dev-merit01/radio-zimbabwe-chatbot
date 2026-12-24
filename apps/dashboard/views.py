@@ -253,9 +253,19 @@ def chart_archives(request):
         show = get_selected_show(request)
     except ValueError as exc:
         return JsonResponse({"error": str(exc)}, status=400)
-    charts = WeeklyChart.objects.filter(
-        station=station, chart_show=show, year=year, is_finalized=True
-    ).order_by("-week_end", "-is_year_end")
+    editions = WeeklyChart.objects.filter(station=station, is_finalized=True)
+    station_archive = request.GET.get("scope") == "station" and (
+        request.user.is_superuser or hasattr(request, "admin_station")
+    ) and request_presenter_show(request) is None
+    if not station_archive:
+        editions = editions.filter(chart_show=show)
+    elif not request.user.is_superuser and access_for(request.user):
+        from apps.accounts.staff_policy import shows_for, stations_for
+        allowed = shows_for(request.user, stations_for(request.user))
+        editions = editions.filter(chart_show__in=allowed)
+    charts = editions.filter(year=year).select_related("chart_show").order_by(
+        "-week_end", "-is_year_end", "-pk"
+    )
 
     data = []
     for chart in charts:
@@ -283,8 +293,7 @@ def chart_archives(request):
 
     # Get available years (station-scoped)
     available_years = (
-        WeeklyChart.objects.filter(station=station, chart_show=show, is_finalized=True)
-        .values_list("year", flat=True)
+        editions.values_list("year", flat=True)
         .distinct()
         .order_by("-year")
     )
