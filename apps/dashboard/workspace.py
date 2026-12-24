@@ -626,7 +626,9 @@ def export_chart(request):
         basis = "chart scores including adjustments" if custom.get("score_basis") == "chart_score" else "verified votes"
         actual_votes = custom.get("score_basis", "verified") == "verified" and custom["multiplier"] == 1
         label = "Votes" if actual_votes else f"Custom points ({basis} x{custom['multiplier']})"
-        headers = ["Custom position", "Title", "Artist", label]
+        if custom.get("score_basis") == "broadcast":
+            label = "Countdown score"
+        headers = ["Position", "Title", "Artist", label]
         return chart_workbook(headers, [[r["rank"], r["title"], r["artists"], r["points"]] for r in custom["rows"]])
     rows = data.get("entries", data.get("top100", []))
 

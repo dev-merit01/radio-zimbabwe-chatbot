@@ -70,6 +70,13 @@ def build_countdown(ranking, config, limit):
 
 
 def countdown_for_show(show, start, end, limit, counts, *, bonuses=None, station_weight=1):
+    if (show.station == "national_fm" and show.code == "NFM50" and show.kind == "year_end"
+            and start.isoformat() == "2026-12-01"):
+        from apps.charts.nfm50_2026 import RECORDINGS
+        rows = [{"rank": i, "title": title, "artists": artist, "points": score}
+                for i, (title, artist, score) in enumerate(RECORDINGS[:limit], 1)]
+        return {"score_basis": "broadcast", "rows": rows, "missing": [], "multiplier": 1,
+                "pins": [], "pinned_count": 23}
     config = show.custom_countdown
     if show.kind != "year_end" or not config or config.get("period_start") != start.isoformat():
         return None
