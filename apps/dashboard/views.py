@@ -114,7 +114,7 @@ def chart_today_for_show(show, limit, user=None):
         "chart_type": kind, "chart_show": show.name, "chart_show_id": show.pk,
         "comparison": comparison_metadata(previous, annual=(kind == "year_end")),
         "limit": limit, "top100": data,
-        "custom_countdown": countdown_for_show(show, start, end, limit, totals),
+        "custom_countdown": countdown_for_show(show, start, end, limit, totals, bonuses=bonuses, station_weight=multiplier),
     }, user))
 
 
