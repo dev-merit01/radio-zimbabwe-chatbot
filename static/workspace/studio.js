@@ -300,13 +300,14 @@
   let activeCustomCountdown = null;
   function customCountdownTable(custom) {
     if (!custom) return "";
+    const actualVotes = (custom.score_basis || "verified") === "verified" && custom.multiplier === 1;
     const basis = custom.score_basis === "chart_score" ? "existing chart scores (including adjustments)" : "verified listener votes";
     return '<p class="hint">Custom countdown · First ' + num(custom.pinned_count) +
-      ' positions manually ordered; remaining positions follow ' + basis + '. Custom points = ' + basis + ' ×' +
-      num(custom.multiplier) + '; these are not raw listener votes.</p>' +
+      ' positions manually ordered; remaining positions follow ' + basis +
+      (actualVotes ? '.</p>' : '. Custom points = ' + basis + ' ×' + num(custom.multiplier) + '.</p>') +
       (custom.missing.length ? '<p role="alert">Pinned recordings no longer available: ' +
         custom.missing.map(esc).join(", ") + '. Review the order before broadcast.</p>' : '') +
-      table(["Position", "Song", "Custom points"],
+      table(["Position", "Song", actualVotes ? "Votes" : "Custom points"],
         custom.rows.map(r => '<tr><td class="chart-rank">#' + num(r.rank) + '</td><td><strong>' +
           esc(r.title) + '</strong><br><small>' + esc(r.artists) +
           '</small></td><td class="vote-count">' + num(r.points) + '</td></tr>'));
@@ -445,7 +446,7 @@
           '<div class="content-grid"><div>' +
           panel(
             data.custom_countdown ? "Custom countdown · Top " + chartSize : chartPeriod === "year_end" ? "Year-to-date Top " + chartSize : "Live weekly Top " + chartSize,
-            `<form id="chart-options" class="toolbar"><label>Period <select name="period"><option value="weekly" ${chartPeriod === "weekly" ? "selected" : ""} ${selectedShow?.kind === "year_end" ? "disabled" : ""}>Weekly chart</option><option value="year_end" ${chartPeriod === "year_end" || selectedShow?.kind === "year_end" ? "selected" : ""}>Annual countdown</option></select></label><chart-depth><label>Positions to show <input name="size" type="number" inputmode="numeric" min="1" max="100" required value="${chartSize}"></label></chart-depth><button class="button secondary">Show chart</button></form><p class="hint chart-period-meta">${esc(data.week_start)} to ${esc(data.week_end)} · Votes include any chart adjustments</p>` +
+            `<form id="chart-options" class="toolbar"><label>Period <select name="period"><option value="weekly" ${chartPeriod === "weekly" ? "selected" : ""} ${selectedShow?.kind === "year_end" ? "disabled" : ""}>Weekly chart</option><option value="year_end" ${chartPeriod === "year_end" || selectedShow?.kind === "year_end" ? "selected" : ""}>Annual countdown</option></select></label><chart-depth><label>Positions to show <input name="size" type="number" inputmode="numeric" min="1" max="100" required value="${chartSize}"></label></chart-depth><button class="button secondary">Show chart</button></form><p class="hint chart-period-meta">${esc(data.week_start)} to ${esc(data.week_end)}${data.custom_countdown?.score_basis === "verified" && data.custom_countdown.multiplier === 1 ? "" : " · Votes include any chart adjustments"}</p>` +
               (permissions.is_admin && selectedShow?.kind === "year_end" ? btn("Configure custom countdown", "custom-countdown") : "") +
               (data.custom_countdown ? customCountdownTable(data.custom_countdown) +
                 '<details><summary>Automatic listener-vote ranking</summary>' +
