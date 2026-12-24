@@ -47,7 +47,8 @@ def workspace_scope(request):
             raise Http404
         station = get_object_or_404(stations, pk=show.station)
     archived = request.GET.get("archived") == "1" or bool(show and show.is_archived)
-    options = shows if archived else shows.filter(is_archived=False)
+    include_closed = archived or request.GET.get("tab") == "archives"
+    options = shows if include_closed else shows.filter(is_archived=False)
     if station:
         options = options.filter(station=station.pk)
     selected = options.filter(pk=show.pk) if show else options

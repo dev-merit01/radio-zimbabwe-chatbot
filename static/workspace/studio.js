@@ -148,6 +148,7 @@
   let reportPeriod = "today";
   let chartSize = 20, chartPeriod = "weekly";
   const requestedShow = managerStudio ? Number(new URLSearchParams(location.search).get("show")) : null;
+  let archiveShowId = null;
   let selectedShowId = requestedShow, showsCache = [], showPolicyEnabled = false, activeVoteMultiplier = 1;
   let lastChartShowId = null;
   let selectedEditionId = null, eligibilityResults = [], eligibilityQuery = "", eligibilitySearched = false;
@@ -308,7 +309,7 @@
       (actualVotes ? '.</p>' : '. Custom points = ' + basis + ' ×' + num(custom.multiplier) + '.</p>')) +
       (custom.missing.length ? '<p role="alert">Pinned recordings no longer available: ' +
         custom.missing.map(esc).join(", ") + '. Review the order before broadcast.</p>' : '') +
-      table(["Position", "Song", broadcast ? "Countdown score" : actualVotes ? "Votes" : "Custom points"],
+      table(["Position", "Song", broadcast || actualVotes ? "Votes" : "Custom points"],
         custom.rows.map(r => '<tr><td class="chart-rank">#' + num(r.rank) + '</td><td><strong>' +
           esc(r.title) + '</strong><br><small>' + esc(r.artists) +
           '</small></td><td class="vote-count">' + num(r.points) + '</td></tr>'));
@@ -402,9 +403,11 @@
         $("last-updated").textContent = "Chart-show selection required";
         return;
       }
-      if (!showsCache.some((show) => show.id === selectedShowId))
+      if (!showsCache.some((show) => show.id === selectedShowId && (page === "archives" || !show.is_archived)))
         selectedShowId = showsData.presenter_show_id ||
-          showsCache.find((show) => show.kind === "legacy")?.id ||
+          showsCache.find((show) => show.accepting && show.kind === "year_end")?.id ||
+          showsCache.find((show) => show.accepting && show.kind !== "legacy")?.id ||
+          showsCache.find((show) => !show.is_archived && show.kind !== "legacy")?.id ||
           showsCache[0]?.id;
       if (page === "eligibility" && showsCache.find((show) => show.id === selectedShowId)?.kind === "legacy")
         selectedShowId = showsCache.find((show) => show.kind !== "legacy")?.id;
@@ -1007,7 +1010,8 @@
         html += '</div>';
       } else if (page === "archives") {
         const d = await read(
-          "chart/archives?show_id=" + selectedShowId +
+          "chart/archives?" + (showsData.is_presenter ? "show_id=" + selectedShowId :
+            archiveShowId ? "show_id=" + archiveShowId : "scope=station") +
             (query ? "&year=" + encodeURIComponent(query) : ""),
         );
         html = panel(
@@ -1018,11 +1022,11 @@
                   ["Edition", "Voting period", "Votes", "Open"],
                   d.charts.map(
                     (c) =>
-                      `<tr><td>${c.is_year_end ? "Year-end Top 50" : "Top " + c.chart_size + " · " + (c.chart_date || "Week " + c.week_number)}</td><td>${esc(c.week_start)} – ${esc(c.week_end)}</td><td>${num(c.chart_votes ?? c.total_score ?? c.total_votes)}</td><td>${btn("View chart", "archive", c.id)}</td></tr>`,
+                      `<tr><td>${esc(c.chart_show)} · ${c.is_year_end ? "Year-end Top 50" : "Top " + c.chart_size + " · " + (c.chart_date || "Week " + c.week_number)}</td><td>${esc(c.week_start)} – ${esc(c.week_end)}</td><td>${num(c.chart_votes ?? c.total_score ?? c.total_votes)}</td><td>${btn("View chart", "archive", c.id)}</td></tr>`,
                   ),
                 )
               : empty),
-          permissions.can_publish
+          permissions.can_publish && (showsData.is_presenter || archiveShowId === selectedShowId) && !selectedShow?.is_archived
             ? btn(selectedShow?.video_line ? "Publish Video Top 50" : selectedShow?.kind === "year_end" ? "Publish year-end Top 50" : selectedShow?.kind === "legacy" ? "Save Saturday chart" : "Publish this chart", "publish") + (selectedShow?.kind === "legacy" ? btn("Save December Top 50", "publish-year") : "")
             : "",
         );
@@ -1155,9 +1159,11 @@
         html = '<div class="workspace-tools"><button class="button secondary" data-page="administration">← Admin control</button></div>' + html;
       }
       if (["overview", "incoming", "archives"].includes(page) && !showsData.is_presenter) {
+        const selection = page === "archives" ? archiveShowId : selectedShowId;
         html = '<div class="workspace-tools"><label>Chart show <select id="chart-show-select">' +
-          showsCache.filter((show) => !show.is_archived || show.id === selectedShowId)
-            .map((show) => '<option value="' + show.id + '"' + (show.id === selectedShowId ? ' selected' : '') + '>' + esc(show.name) + (show.is_archived ? " (archived)" : "") + '</option>').join("") +
+          (page === "archives" ? '<option value="">All chart shows</option>' : '') +
+          showsCache.filter((show) => page === "archives" || !show.is_archived || show.id === selection)
+            .map((show) => '<option value="' + show.id + '"' + (show.id === selection ? ' selected' : '') + '>' + esc(show.name) + (show.is_archived ? " (archived)" : "") + '</option>').join("") +
           '</select></label></div>' + html;
       }
       if (background === true && ($("modal").open || document.activeElement?.matches("input, select, textarea") ||
@@ -2169,7 +2175,8 @@
       return;
     }
     if (e.target.id === "chart-show-select") {
-      selectedShowId = Number(e.target.value);
+      if (page === "archives") archiveShowId = Number(e.target.value) || null;
+      if (e.target.value) selectedShowId = Number(e.target.value);
       chartPeriod = "weekly";
       pagination = 1;
       render();

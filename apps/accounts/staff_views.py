@@ -284,7 +284,8 @@ def staff_workspace(request):
             if not key.isdecimal() or len(key) > 18:
                 raise Http404
             edition = get_object_or_404(charts, pk=int(key))
-            rows = [
+            countdown = edition.custom_countdown
+            rows = [] if countdown else [
                 {
                     "rank": e.rank,
                     "artists": e.artist,
@@ -304,8 +305,12 @@ def staff_workspace(request):
             chart = json.loads(
                 chart_today_for_show(show, depth, user).content
             )
+            countdown = chart.get("custom_countdown")
             rows = chart["top100"]
             context.update(chart_start=chart["week_start"], chart_end=chart["week_end"])
+        if countdown:
+            rows = [{**row, "chart_votes": row["points"], "count": row["points"]}
+                    for row in countdown["rows"]]
         if request.GET.get("export"):
             require_privilege(user, "export")
             fields = ["rank", "artists", "title", "count"]
