@@ -93,3 +93,29 @@ class PowerRecoveryTests(TestCase):
         self.assertEqual(result["counts"]["unassigned / other_or_unclear_show"], 3)
         self.assertEqual(InboundEvent.objects.get().message_id, "uncoded")
         self.assertEqual(UnassignedVote.objects.filter(state="pending").count(), 5)
+
+    def test_reconcile_closes_only_the_snapshot_and_preserves_evidence(self):
+        from apps.voting.models import ReviewAudit
+        other, _ = ChartShow.objects.update_or_create(station=STATION, name="Gospel Top 20",
+            defaults=dict(code="PG20", kind="weekly", schedule_mode="manual", manual_open=True, is_enabled=True))
+        self.now = timezone.now()
+        self.receipt("fuzzy", "PFM40 Example Prfr - Mountain Rod")
+        self.receipt("duplicate", "P40 Example Performer - Mountain Road")
+        self.receipt("ambiguous", "PFM40 PG20 Mountain Road")
+        self.receipt("unmatched", "hello good morning everyone")
+        self.receipt("closed", "PFM40 Mountain Road")
+        UnassignedVote.objects.filter(message_id="closed").update(reason="show_closed")
+        other_receipt = self.receipt("gospel", "PG2O Mountain Road")
+        other_receipt.sender = "263771234568"
+        other_receipt.save()
+        plan = batch(self.actor, reconcile=True)
+        self.receipt("after-snapshot", "Mountain Road")
+        report = self.run_batch(plan["run_id"])
+        self.assertEqual(report["counts"]["ballots for Power FM Top 40"], 1)
+        self.assertEqual(report["counts"]["ballots for Gospel Top 20"], 1)
+        self.assertEqual(RawVote.objects.filter(chart_show=other).count(), 1)
+        self.assertEqual(UnassignedVote.objects.filter(state="pending").get().message_id, "after-snapshot")
+        self.assertEqual(UnassignedVote.objects.get(message_id="unmatched").state, "auto_unmatched")
+        self.assertEqual(ReviewAudit.objects.filter(action="power_routing_disposition").count(), 4)
+        self.assertEqual(batch(self.actor, plan["run_id"]), report)
+        self.assertEqual(RawVote.objects.count(), 2)
