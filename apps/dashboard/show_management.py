@@ -798,9 +798,11 @@ def power40_recovery(request):
         return JsonResponse({"error": "Select Power FM as a super administrator."}, status=403)
     data = json.loads(request.body)
     run_id = data.get("run_id")
-    if set(data) - {"run_id"} or run_id is not None and type(run_id) is not int:
+    reconcile = data.get("reconcile", False)
+    if (set(data) - {"run_id", "reconcile"} or type(reconcile) is not bool
+            or run_id is not None and type(run_id) is not int):
         raise ValueError("Invalid Power FM recovery run.")
     try:
-        return JsonResponse(batch(request.user, run_id))
+        return JsonResponse(batch(request.user, run_id, reconcile=reconcile))
     except (ChartShow.DoesNotExist, ReviewAudit.DoesNotExist):
         raise ValueError("The Power FM Top 40 programme or recovery run was not found.")
