@@ -119,3 +119,24 @@ class PowerRecoveryTests(TestCase):
         self.assertEqual(ReviewAudit.objects.filter(action="power_routing_disposition").count(), 4)
         self.assertEqual(batch(self.actor, plan["run_id"]), report)
         self.assertEqual(RawVote.objects.count(), 2)
+
+    def test_song_queue_reconciles_group_and_its_existing_ballot(self):
+        from apps.voting.models import MatchKeyMapping, StationRecordingRedirect
+        from apps.voting.power_song_review import batch as songs
+        pending = CleanedSong.objects.create(station=STATION, status="pending", artist="Example Prfr",
+            title="Mountain Rod", canonical_name="Example Prfr - Mountain Rod")
+        MatchKeyMapping.objects.create(station=STATION, match_key="pending", cleaned_song=pending)
+        listener = User.objects.create(station=STATION, channel="sms", user_ref="263771234569")
+        vote = RawVote.objects.create(station=STATION, user=listener, chart_show=self.show,
+            vote_date=timezone.localdate(), raw_input="Example Prfr - Mountain Rod",
+            match_key="pending", ai_status="review")
+        plan = songs(self.actor)
+        late = CleanedSong.objects.create(station=STATION, status="pending", canonical_name="Later")
+        result = songs(self.actor, plan["run_id"])
+        self.assertTrue(result["done"])
+        self.assertEqual(result["counts"]["ballots / approved"], 1)
+        vote.refresh_from_db()
+        self.assertEqual(vote.ai_status, "approved")
+        self.assertEqual(StationRecordingRedirect.objects.get(source=pending).target_id, self.song.id)
+        self.assertTrue(CleanedSong.objects.filter(pk=late.pk, status="pending").exists())
+        self.assertEqual(songs(self.actor, plan["run_id"]), result)
