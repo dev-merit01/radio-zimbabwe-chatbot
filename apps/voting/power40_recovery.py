@@ -24,8 +24,8 @@ from .vote_review import set_ballot_outcome
 STATION = "power_fm"
 RUN = "power40_recovery_run"
 QUEUES = ("review", "unassigned", "spam")
-# A complete token, including common spacing and hashtag variants.
-CODE = re.compile(r"(?<!\w)#?p\s*f\s*m\s*[-_ ]?\s*40(?!\w)", re.I)
+# P40 was the original Power FM Top 40 code. Match it as a complete token.
+CODE = re.compile(r"(?<!\w)#?p(?:\s*f\s*m)?\s*[-_ ]?\s*40(?!\w)", re.I)
 
 
 def target_show():
