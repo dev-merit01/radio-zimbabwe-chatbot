@@ -70,3 +70,13 @@ class PowerRecoveryTests(TestCase):
         self.assertEqual(r["counts"]["spam / released"], 1)
         self.assertEqual(r["counts"]["spam / spam_hold"], 1)
         self.assertEqual(RawVote.objects.count(), 2)
+
+    def test_original_power_code_and_conflicting_programme(self):
+        self.receipt("clear", "P40 Example Performer - Mountain Road")
+        self.receipt("unknown", "XP40 Example Performer - Mountain Road")
+        ChartShow.objects.create(station=STATION, name="Alternate countdown", code="ALT50")
+        self.receipt("mixed", "P40 Example Performer - Mountain Road ALT50")
+        result = self.run_batch(batch(self.actor)["run_id"])
+        self.assertEqual(result["counts"]["unassigned / assigned"], 1)
+        self.assertEqual(result["counts"]["unassigned / other_or_unclear_show"], 2)
+        self.assertEqual(InboundEvent.objects.get().message_id, "clear")
