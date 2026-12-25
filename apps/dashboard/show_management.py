@@ -798,6 +798,11 @@ def power40_recovery(request):
         return JsonResponse({"error": "Select Power FM as a super administrator."}, status=403)
     data = json.loads(request.body)
     run_id = data.get("run_id")
+    if data.get("song_queue") is True:
+        if set(data) - {"run_id", "song_queue"} or run_id is not None and type(run_id) is not int:
+            raise ValueError("Invalid song review run.")
+        from apps.voting.power_song_review import batch as song_batch
+        return JsonResponse(song_batch(request.user, run_id))
     reconcile = data.get("reconcile", False)
     if (set(data) - {"run_id", "reconcile"} or type(reconcile) is not bool
             or run_id is not None and type(run_id) is not int):
