@@ -51,12 +51,13 @@ def singer_identity(channel, sender, fingerprint=""):
     return (channel, sender) if sender else None
 
 def index_for(show):
-    stations = catalogue_stations(STATION)
-    rows = list(verified_songs(STATION).values_list("pk", "artist", "title"))
+    station = show.station if show is not None else STATION
+    stations = catalogue_stations(station)
+    rows = list(verified_songs(station).values_list("pk", "artist", "title"))
     # Include chart-linked verified recordings even if the shared directory
     # selects another exact spelling; redirects/identical labels canonicalize.
     labels = {(normalize(a), normalize(t)): pk for pk,a,t in rows}
-    redirects = dict(StationRecordingRedirect.objects.filter(station=STATION).values_list("source_id", "target_id"))
+    redirects = dict(StationRecordingRedirect.objects.filter(station=station).values_list("source_id", "target_id"))
     all_rows = list(CleanedSong.objects.filter(station__in=stations, status="verified").values_list("pk","artist","title"))
     def resolve(pk):
         seen = set()
