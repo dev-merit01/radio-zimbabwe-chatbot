@@ -950,6 +950,9 @@
               '<div class="show-settings-head"><h2 id="show-unassigned-title">Unassigned votes</h2>' +
                 '<span class="show-queue-count">' + num(waiting.total) + ' awaiting review</span></div>' +
               '<p>Review the message and choose its chart show, or dismiss it.</p>' +
+              (showsData.station === "power_fm" && showsData.is_admin ?
+                btn("Process Power FM Top 40 backlog", "power40-recovery") +
+                '<p id="power40-status" role="status"></p>' : '') +
               (showsData.station === "radio_zimbabwe" && showsData.is_admin ?
                 btn("Preview vote recovery", "recover-held") + btn("Review suggested matches", "recover-suggestions") + btn("Check counted recovery votes", "recovery-audit") + '<p id="recovery-status" role="status"></p>' : '') +
               (showsData.station === "national_fm" && showsData.is_admin ? (showsData.nfm_auto_recovery ? '<p role="status"><strong>Automatic Top 50 recovery</strong> · ' +
@@ -1848,6 +1851,34 @@
       const cutoff = Number(document.getElementById("nfm50-cutoff").value);
       if (!Number.isSafeInteger(cutoff) || cutoff < 1) return toast("Enter a positive receipt number.");
       await previewNfm50(cutoff);
+      return;
+    }
+    if (action === "power40-recovery") {
+      if (recoveryRunning) return;
+      recoveryRunning = true;
+      const status = $("power40-status");
+      const key = "airvote.power40.recovery";
+      try {
+        let id = Number(sessionStorage.getItem(key));
+        if (!id) {
+          const plan = await api("workspace/power40/recovery", {});
+          id = plan.run_id;
+          sessionStorage.setItem(key, String(id));
+        }
+        let result;
+        do {
+          result = await api("workspace/power40/recovery", {run_id: id});
+          status.textContent = "Run " + id + " · " + Object.entries(result.counts)
+            .map(([label, count]) => label + " " + num(count)).join(" · ");
+        } while (!result.done);
+        sessionStorage.removeItem(key);
+        const outcomes = Object.entries(result.intake_outcomes)
+          .map(([label, count]) => label + " " + num(count)).join(" · ");
+        status.textContent = "Recovery complete. " + status.textContent +
+          (outcomes ? " · Verification at completion: " + outcomes : "");
+      } finally {
+        recoveryRunning = false;
+      }
       return;
     }
     if (action === "nfm50-preview") {

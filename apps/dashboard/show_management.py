@@ -788,3 +788,19 @@ def preview_nfm50_recovery(request):
     if data.get("apply") is True:
         return JsonResponse(apply_day(data["token"], data["day"], request.user))
     return JsonResponse(preview_day(data["token"], data["day"]))
+
+
+@require_POST
+@api_access("admin")
+def power40_recovery(request):
+    from apps.voting.power40_recovery import STATION, batch
+    if not request.user.is_superuser or get_active_station(request) != STATION:
+        return JsonResponse({"error": "Select Power FM as a super administrator."}, status=403)
+    data = json.loads(request.body)
+    run_id = data.get("run_id")
+    if set(data) - {"run_id"} or run_id is not None and type(run_id) is not int:
+        raise ValueError("Invalid Power FM recovery run.")
+    try:
+        return JsonResponse(batch(request.user, run_id))
+    except (ChartShow.DoesNotExist, ReviewAudit.DoesNotExist):
+        raise ValueError("The Power FM Top 40 programme or recovery run was not found.")

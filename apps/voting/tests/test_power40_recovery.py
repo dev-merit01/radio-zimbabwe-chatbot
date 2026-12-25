@@ -1,0 +1,72 @@
+from datetime import timedelta
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.utils import timezone
+
+from apps.voting.models import (ChartShow, CleanedSong, InboundEvent, RawVote, SuspectedSpamVote,
+                                UnassignedVote, User)
+from apps.voting.power40_recovery import STATION, batch
+
+
+class PowerRecoveryTests(TestCase):
+    def setUp(self):
+        self.actor = get_user_model().objects.create_superuser("operator")
+        self.show, _ = ChartShow.objects.update_or_create(
+            station=STATION, name="Power FM Top 40", defaults=dict(
+                chart_size=40, kind="weekly", code="PFM40", schedule_mode="manual",
+                manual_open=True, is_enabled=True, daily_limit=1))
+        self.now = timezone.now()
+        self.song = CleanedSong.objects.create(station=STATION, status="verified",
+            artist="Example Performer", title="Mountain Road", canonical_name="Example Performer - Mountain Road")
+
+    def receipt(self, key, text):
+        return UnassignedVote.objects.create(station=STATION, provider="bird", sender="263771234567",
+            message_id=key, text=text, received_at=self.now, reason="missing_or_unknown_code")
+
+    def run_batch(self, run_id):
+        while True:
+            result = batch(self.actor, run_id)
+            if result["done"]:
+                return result
+
+    def test_scoped_routing_cutoff_retries_and_limits(self):
+        other = ChartShow.objects.create(station=STATION, code="DIFF50", kind="year_end", name="Other")
+        for key, text in [("a", "#PFM40 Example Performer - Mountain Road"),
+                          ("b", "#PFM40 Example Performer - Mountain Road"),
+                          ("c", "Example Performer - Mountain Road"),
+                          ("d", "#PFM40 DIFF50 Example Performer - Mountain Road")]:
+            self.receipt(key, text)
+        flag = SuspectedSpamVote.objects.create(station=STATION, chart_show=other, provider="bird",
+            sender="263771234568", message_id="other", vote_text="Mountain Road", text="Mountain Road",
+            received_at=self.now, reason="rapid_burst")
+        p = batch(self.actor)
+        self.receipt("late", "#PFM40 Mountain Road")
+        r = self.run_batch(p["run_id"])
+        self.assertEqual(r["counts"]["ballots_submitted"], 1)
+        self.assertEqual(batch(self.actor, p["run_id"]), r)
+        self.assertEqual(RawVote.objects.get().chart_show_id, self.show.pk)
+        self.assertEqual(InboundEvent.objects.get().message_id, "a")
+        self.assertEqual(UnassignedVote.objects.filter(state="pending").count(), 4)
+        flag.refresh_from_db()
+        self.assertEqual(flag.state, "pending")
+
+    def test_scoped_flag_and_existing_review(self):
+        prior = User.objects.create(station=STATION, channel="sms", user_ref="263771234569")
+        vote = RawVote.objects.create(station=STATION, user=prior, chart_show=self.show,
+            vote_date=timezone.localdate(), raw_input="Example Performer - Mountain Road",
+            match_key="pending", ai_status="review")
+        for key, reason in [("burst", "rapid_burst"), ("identical", "repeated_identical_vote")]:
+            SuspectedSpamVote.objects.create(station=STATION, chart_show=self.show, provider="bird",
+                sender="263771234568", message_id=key, vote_text="Mountain Road", text="PFM40 Mountain Road",
+                received_at=self.now, reason=reason)
+        old = self.receipt("closed", "#PFM40 Mountain Road")
+        old.reason = "show_closed"
+        old.received_at -= timedelta(days=7)
+        old.save()
+        r = self.run_batch(batch(self.actor)["run_id"])
+        vote.refresh_from_db()
+        self.assertEqual(vote.ai_status, "approved")
+        self.assertEqual(r["counts"]["spam / released"], 1)
+        self.assertEqual(r["counts"]["spam / spam_hold"], 1)
+        self.assertEqual(RawVote.objects.count(), 2)
