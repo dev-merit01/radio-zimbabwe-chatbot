@@ -71,12 +71,18 @@ def blocked(provider, sender):
             or bool(key and BlockedVotingPhone.objects.filter(pk=key).exists()))
 
 
-def review(vote, index, policy, actor, run):
+def review(vote, index, policy, actor, run, *, song_queue=False):
     provider = vote.user.channel
     if blocked(provider, vote.user.user_ref):
         return "blocked"
     rule, reason = decision_for(vote)
-    matches = trusted_matches(index, CODE.sub(" ", vote.raw_input))
+    body = CODE.sub(" ", vote.raw_input)
+    if song_queue:
+        matches, unresolved = index.extract(body)
+        if unresolved:
+            matches = []
+    else:
+        matches = trusted_matches(index, body)
     if reason:
         target = rule.target if rule and rule.target_id in index.records else None
     else:
