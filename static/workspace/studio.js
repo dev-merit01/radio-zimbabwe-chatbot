@@ -486,6 +486,8 @@
             : page === "review"
               ? "Review queue"
               : "Song catalogue",
+          (page === "review" && overview.station === "power_fm" && permissions.is_admin ?
+            btn("Resolve pending Power FM songs", "power-song-review") + '<p id="power40-status" role="status"></p>' : "") +
           (page === "review" && overview.station === "radio_zimbabwe"
             ? '<p class="hint">AirVote automatically rechecks pending songs every 10 minutes.</p>' : "") +
           (incoming && overview.station === "video_top_50" ? '<label class="toolbar"><input type="checkbox" id="write-ins-only"' + (writeInsOnly ? " checked" : "") + '> Awaiting video verification</label>' : "") +
@@ -1854,22 +1856,23 @@
       await previewNfm50(cutoff);
       return;
     }
-    if (action === "power40-recovery" || action === "power-reconcile") {
+    if (["power40-recovery", "power-reconcile", "power-song-review"].includes(action)) {
       if (recoveryRunning) return;
       recoveryRunning = true;
       const status = $("power40-status");
       const reconcile = action === "power-reconcile";
-      const key = reconcile ? "airvote.power.routing" : "airvote.power40.recovery";
+      const songQueue = action === "power-song-review";
+      const key = songQueue ? "airvote.power.songs" : reconcile ? "airvote.power.routing" : "airvote.power40.recovery";
       try {
         let id = Number(sessionStorage.getItem(key));
         if (!id) {
-          const plan = await api("workspace/power40/recovery", {reconcile});
+          const plan = await api("workspace/power40/recovery", songQueue ? {song_queue: true} : {reconcile});
           id = plan.run_id;
           sessionStorage.setItem(key, String(id));
         }
         let result;
         do {
-          result = await api("workspace/power40/recovery", {run_id: id});
+          result = await api("workspace/power40/recovery", songQueue ? {run_id: id, song_queue: true} : {run_id: id});
           status.textContent = "Run " + id + " · " + Object.entries(result.counts)
             .map(([label, count]) => label + " " + num(count)).join(" · ");
         } while (!result.done);
