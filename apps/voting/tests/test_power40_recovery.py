@@ -80,3 +80,16 @@ class PowerRecoveryTests(TestCase):
         self.assertEqual(result["counts"]["unassigned / assigned"], 1)
         self.assertEqual(result["counts"]["unassigned / other_or_unclear_show"], 2)
         self.assertEqual(InboundEvent.objects.get().message_id, "clear")
+
+    def test_uncoded_song_recovery_preserves_other_programmes(self):
+        self.receipt("uncoded", "Mountain Road")
+        self.receipt("duplicate", "Example Performer - Mountain Road")
+        self.receipt("gospel", "Gospel Top 20 Mountain Road")
+        self.receipt("annual", "Power FM Top 50 Mountain Road")
+        self.receipt("typo", "PG2O Mountain Road")
+        self.receipt("unknown", "Happy Christmas everyone")
+        result = self.run_batch(batch(self.actor)["run_id"])
+        self.assertEqual(result["counts"]["uncoded_ballots_submitted"], 1)
+        self.assertEqual(result["counts"]["unassigned / other_or_unclear_show"], 3)
+        self.assertEqual(InboundEvent.objects.get().message_id, "uncoded")
+        self.assertEqual(UnassignedVote.objects.filter(state="pending").count(), 5)

@@ -28,6 +28,12 @@ QUEUES = ("review", "unassigned", "spam")
 CODE = re.compile(r"(?<!\w)#?p(?:\s*f\s*m)?\s*[-_ ]?\s*40(?!\w)", re.I)
 
 
+# Programme names and code-like tokens can survive a failed intake parse (e.g. PG2O).
+OTHER_PROGRAMME = re.compile(
+    r"\b(?:gospel|top[\s_-]*(?:20|50)|end[ -]of[ -]year|p\s*g\s*(?:2|5)\s*[0o]|"
+    r"(?:p\s*f\s*m|p)\s*5\s*[0o]|[a-z]{1,12}\d{1,3}[a-z]?)\b", re.I)
+
+
 def target_show():
     return ChartShow.objects.get(station=STATION, kind="weekly", code__iexact="PFM40",
                                  chart_size=40, is_archived=False)
@@ -47,7 +53,8 @@ def route(row, name, show, other_codes):
     if row.submitted_code and not CODE.fullmatch(row.submitted_code.strip()):
         return ""
     if routed is None and not CODE.search(row.text) and not CODE.fullmatch(row.submitted_code or ""):
-        return ""
+        if name != "unassigned" or OTHER_PROGRAMME.search(row.text):
+            return ""
     return CODE.sub(" ", row.vote_text or row.text).strip(" #:-\n\t")
 
 
@@ -120,6 +127,11 @@ def held(row, name, show, index, other_codes, actor, run, totals):
     matches = trusted_matches(index, body)
     if not matches:
         return "unresolved_song"
+    uncoded = (name == "unassigned" and row.intended_show_id is None
+               and not row.submitted_code and not CODE.search(row.text))
+    if uncoded and any(basis not in ("artist_title_or_alias", "unique_title", "artist_title")
+                       for _, _, basis in matches):
+        return "unresolved_song"
     day = timezone.localdate(row.received_at)
     channel = vote_source(row.provider)
     service = VotingService(channel, row.sender, STATION, voter_fingerprint=row.sender if channel == "web" else "")
@@ -152,6 +164,8 @@ def held(row, name, show, index, other_codes, actor, run, totals):
         row.save(update_fields=["state", "resolved_show"])
     ReviewAudit.objects.create(station=STATION, actor=actor, action="power40_receipt_recovery", details={
         "run_id": run.pk, "queue": name, "receipt_id": row.pk, "chart_show_id": show.pk, "ballot_ids": ballots})
+    if uncoded:
+        totals["uncoded_ballots_submitted"] += len(ballots)
     totals["ballots_submitted"] += len(ballots)
     return "released" if name == "spam" else "assigned"
 
