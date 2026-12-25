@@ -952,6 +952,7 @@
               '<p>Review the message and choose its chart show, or dismiss it.</p>' +
               (showsData.station === "power_fm" && showsData.is_admin ?
                 btn("Process Power FM Top 40 backlog", "power40-recovery") +
+                btn("Resolve all awaiting routing review", "power-reconcile") +
                 '<p id="power40-status" role="status"></p>' : '') +
               (showsData.station === "radio_zimbabwe" && showsData.is_admin ?
                 btn("Preview vote recovery", "recover-held") + btn("Review suggested matches", "recover-suggestions") + btn("Check counted recovery votes", "recovery-audit") + '<p id="recovery-status" role="status"></p>' : '') +
@@ -1853,15 +1854,16 @@
       await previewNfm50(cutoff);
       return;
     }
-    if (action === "power40-recovery") {
+    if (action === "power40-recovery" || action === "power-reconcile") {
       if (recoveryRunning) return;
       recoveryRunning = true;
       const status = $("power40-status");
-      const key = "airvote.power40.recovery";
+      const reconcile = action === "power-reconcile";
+      const key = reconcile ? "airvote.power.routing" : "airvote.power40.recovery";
       try {
         let id = Number(sessionStorage.getItem(key));
         if (!id) {
-          const plan = await api("workspace/power40/recovery", {});
+          const plan = await api("workspace/power40/recovery", {reconcile});
           id = plan.run_id;
           sessionStorage.setItem(key, String(id));
         }
