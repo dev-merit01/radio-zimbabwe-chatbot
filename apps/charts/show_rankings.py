@@ -13,7 +13,10 @@ from apps.voting.models import (
 
 def recording_aliases(show, votes, bonuses):
     """Only collapse matching artist and title labels among eligible songs."""
-    songs = CleanedSong.objects.filter(pk__in=votes.order_by().values("song_id"))
+    eligible_ids = Q(pk__in=votes.order_by().values("song_id"))
+    if show.station == "power_fm" and show.code == "PFM50" and show.kind == "year_end":
+        eligible_ids |= Q(pk__in=bonuses)
+    songs = CleanedSong.objects.filter(eligible_ids)
     groups = defaultdict(list)
     for pk, station, artist, title in songs.order_by("pk").values_list("pk", "station", "artist", "title"):
         key = music_name(artist), music_name(title)
@@ -105,6 +108,10 @@ def show_totals(show, start, end, *, closed_at=None):
     result = Counter()
     for row in rows.iterator(chunk_size=500):
         result[row["recording_id"]] += row["n"]
+    if show.station == "power_fm" and show.code == "PFM50" and show.kind == "year_end":
+        # A carried recording starts at zero listener votes until its first ballot.
+        for song_id in bonuses:
+            result.setdefault(song_id, 0)
     return dict(result), bonuses
 
 
@@ -138,6 +145,6 @@ def ranked_songs(show, start, end, limit=50, *, counts=None, bonuses=None, multi
         return sorted(((song, counts[song.pk]) for song in songs),
                       key=lambda row: (-row[1], -supporters.get(row[0].pk, 0), row[0].canonical_name.casefold(), row[0].pk))[:limit]
     return sorted(
-        ((song, counts[song.pk]) for song in songs if counts.get(song.pk)),
+        ((song, counts[song.pk]) for song in songs if counts.get(song.pk) or bonuses.get(song.pk)),
         key=lambda row: (-(row[1] * multiplier + bonuses.get(row[0].pk, 0)), row[0].canonical_name.casefold(), row[0].pk),
     )[:limit]
