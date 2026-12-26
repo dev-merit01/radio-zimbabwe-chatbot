@@ -146,6 +146,7 @@
   const receiptDate = new Intl.DateTimeFormat("en-GB", {day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Harare"});
   const receiptTime = new Intl.DateTimeFormat("en-GB", {hour: "2-digit", minute: "2-digit", timeZone: "Africa/Harare"});
   let reportPeriod = "today";
+  let powerAnnualReportPeriod = "annual";
   let chartSize = 20, chartPeriod = "weekly";
   const requestedShow = managerStudio ? Number(new URLSearchParams(location.search).get("show")) : null;
   let archiveShowId = null;
@@ -422,28 +423,38 @@
         chartPeriod = selectedShow?.kind === "year_end" ? "year_end" : "weekly";
         lastChartShowId = selectedShowId;
       }
-      const overview = editor ? {} : await read("workspace/overview" + (selectedShowId ? "?show_id=" + selectedShowId + (page === "overview" ? "&report_period=" + reportPeriod : "") : ""));
+      const powerAnnual = stationId === "power_fm" && selectedShow?.code === "PFM50" && selectedShow.kind === "year_end";
+      const selectedReportPeriod = powerAnnual ? powerAnnualReportPeriod : reportPeriod;
+      const overview = editor ? {} : await read("workspace/overview" + (selectedShowId ? "?show_id=" + selectedShowId + (page === "overview" ? "&report_period=" + selectedReportPeriod : "") : ""));
       if (current !== generation) return;
       permissions = overview;
       if ($("nav-pending")) $("nav-pending").textContent = num(overview.pending_songs);
       if (page === "overview") {
         const data = await read(`chart/today?limit=${chartSize}&period=${selectedShow?.kind === "year_end" ? "year_end" : chartPeriod}&show_id=${selectedShowId}`);
+        if (current !== generation) return;
+        $("page-title").textContent = powerAnnual ? "Power FM Top 50 overview" : titles.overview;
+        $("page-description").textContent = powerAnnual ? "Annual countdown standings and listener activity." : "Received votes, verified results and songs waiting for review.";
         activeCustomCountdown = data.custom_countdown || null;
-        const periodLabel = overview.report_period === "today" ? "Today" : overview.report_period === "week" ? "Last 7 days" : "Current voting period";
+        const periodLabel = overview.report_period === "today" ? "Today" : overview.report_period === "week" ? "Last 7 days" : powerAnnual ? "Annual countdown" : "Current voting period";
         const scopeLabel = selectedShow?.kind === "legacy" ? "Current station" : selectedShow?.name || "Current show";
-        const selector = overview.report_period ? '<label class="toolbar">Reporting period <select id="overview-period">' +
-          '<option value="today"' + (reportPeriod === "today" ? ' selected' : '') + '>Today</option>' +
-          '<option value="week"' + (reportPeriod === "week" ? ' selected' : '') + '>Last 7 days</option></select></label>' : "";
+        const selector = powerAnnual || overview.report_period ? '<label class="toolbar">Reporting period <select id="overview-period">' +
+          (powerAnnual ? '<option value="annual"' + (selectedReportPeriod === "annual" ? ' selected' : '') + '>Annual countdown</option>' : '') +
+          '<option value="today"' + (selectedReportPeriod === "today" ? ' selected' : '') + '>Today</option>' +
+          '<option value="week"' + (selectedReportPeriod === "week" ? ' selected' : '') + '>Last 7 days</option></select></label>' : "";
+        const pointsLabel = "Top " + chartSize + " chart points";
+        const chartPoints = powerAnnual ? (data.custom_countdown?.rows || data.top100).reduce(
+          (sum, row) => sum + (row.points ?? row.chart_votes ?? row.score ?? row.count), 0) : 0;
         html = selector + `<div class="metrics">${[
+          ...(powerAnnual ? [[pointsLabel, chartPoints]] : []),
           ["Submissions received", overview.received],
-          ["Votes counted", overview.verified_votes],
+          [powerAnnual ? "Listener votes counted" : "Votes counted", overview.verified_votes],
           ...(overview.vote_multiplier > 1 ? [["Weighted chart points", overview.verified_score]] : []),
           ["Unique listeners", overview.listeners],
           ...(permissions.can_review ? [["Songs awaiting review", overview.pending_songs]] : []),
         ]
           .map(
             ([label, value]) =>
-              `<div class="metric"><span class="metric-label">${label}</span><strong class="metric-value">${num(value)}</strong><span class="metric-note">${label === "Songs awaiting review" ? "Current station · all dates" : esc(scopeLabel) + " · " + periodLabel}</span></div>`,
+              `<div class="metric"><span class="metric-label">${label}</span><strong class="metric-value">${num(value)}</strong><span class="metric-note">${label === "Songs awaiting review" ? "Current station · all dates" : esc(scopeLabel) + " · " + (label === pointsLabel ? "Annual countdown" : periodLabel)}</span></div>`,
           )
           .join("")}</div>`;
         html +=
@@ -2185,7 +2196,8 @@
       syncShowFormVisibility();
     }
     if (e.target.id === "overview-period") {
-      reportPeriod = e.target.value;
+      if (e.target.querySelector('option[value="annual"]')) powerAnnualReportPeriod = e.target.value;
+      else reportPeriod = e.target.value;
       render();
       return;
     }

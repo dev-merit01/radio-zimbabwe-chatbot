@@ -121,16 +121,19 @@ def overview(request):
         })
     from apps.accounts.staff_reporting import coded_submission
     if show.kind != "legacy":
+        end = today
         if show.kind == "year_end":
-            campaign_start, _ = campaign_local_dates(show)
+            campaign_start, campaign_end = campaign_local_dates(show)
+            if period == "annual" and campaign_end:
+                end = min(today, campaign_end)
             start = campaign_start or date(today.year, 1, 1)
         else:
             chart_day = today + timedelta(days=(show.broadcast_weekday - today.weekday()) % 7)
             start = chart_day - timedelta(days=6)
         votes = RawVote.objects.filter(
-            station=station, chart_show=show, vote_date__range=(start, today)
+            station=station, chart_show=show, vote_date__range=(start, end)
         ).filter(coded_submission(RawVote))
-        totals = counts_for_show(show, start, today)
+        totals = counts_for_show(show, start, end)
         daily = dict(
             votes.values("vote_date").annotate(n=Count("id"))
             .values_list("vote_date", "n")
@@ -148,7 +151,7 @@ def overview(request):
             "received": votes.count(), "verified_votes": sum(totals.values()),
             **({
                 "verified_score": score_for_votes(sum(totals.values()), multiplier) + sum(
-                    points for pk, points in edition_bonuses(show, start, today).items() if pk in totals),
+                    points for pk, points in edition_bonuses(show, start, end).items() if pk in totals),
                 "vote_multiplier": multiplier,
             } if request.user.is_superuser else {}),
             "listeners": votes.values("user_id").distinct().count(),
