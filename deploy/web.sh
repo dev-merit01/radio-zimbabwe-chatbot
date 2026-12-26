@@ -12,4 +12,7 @@ python manage.py import_verified_catalogue --all-stations
 if [ -n "${AIRVOTE_STATION_ACCOUNTS_JSON:-}" ]; then
     python manage.py provision_station_accounts
 fi
+if [ -n "${AIRVOTE_PFM50_CARRY_2026:-}" ]; then
+    python manage.py import_pfm50_carry
+fi
 exec gunicorn radio_zimbabwe.wsgi:application --bind "0.0.0.0:${PORT:-8000}" --workers "${WEB_CONCURRENCY:-1}" --threads "${WEB_THREADS:-4}" --timeout 60 --access-logfile - --error-logfile -
