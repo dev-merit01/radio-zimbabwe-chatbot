@@ -83,9 +83,20 @@ def countdown_for_show(show, start, end, limit, counts, *, bonuses=None, station
     if (show.station == "classic_263" and show.code == "CT50"
             and config.get("score_basis") == "broadcast" and config.get("broadcast_rows")):
         return {"score_basis": "broadcast", "rows": config["broadcast_rows"][:limit],
-                "score_label": "Countdown score", "missing": [], "multiplier": 1,
+                "score_label": "Votes", "show_name": show.name, "missing": [], "multiplier": 1,
                 "pins": [], "pinned_count": 0}
     from apps.charts.show_rankings import ranked_songs
+    if (show.station == "classic_263" and show.code == "CLG50"
+            and config.get("score_basis") == "broadcast"):
+        from apps.voting.presentation import music_name
+        bonuses = bonuses or {}
+        ranked = ranked_songs(show, start, end, limit, counts=counts, bonuses=bonuses,
+                              multiplier=station_weight)
+        rows = [{"rank": rank, "title": music_name(song.title), "artists": music_name(song.artist),
+                 "points": n * station_weight + bonuses.get(song.pk, 0)}
+                for rank, (song, n) in enumerate(ranked, 1)]
+        return {"score_basis": "broadcast", "rows": rows, "score_label": "Votes",
+                "show_name": show.name, "missing": [], "multiplier": 1, "pins": [], "pinned_count": 0}
     # Use the same aliased counts and adjustments as the ordinary chart; never mutate votes.
     use_chart_score = config.get("score_basis") == "chart_score"
     bonuses = (bonuses or {}) if use_chart_score else {}
