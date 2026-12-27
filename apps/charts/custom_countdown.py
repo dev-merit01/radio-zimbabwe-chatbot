@@ -80,7 +80,7 @@ def countdown_for_show(show, start, end, limit, counts, *, bonuses=None, station
     config = show.custom_countdown
     if show.kind != "year_end" or not config or config.get("period_start") != start.isoformat():
         return None
-    if (show.station == "classic_263" and show.code == "CT50"
+    if ((show.station, show.code) in {("classic_263", "CT50"), ("khulumani_fm", "KFM50")}
             and config.get("score_basis") == "broadcast" and config.get("broadcast_rows")):
         return {"score_basis": "broadcast", "rows": config["broadcast_rows"][:limit],
                 "score_label": "Votes", "show_name": show.name, "missing": [], "multiplier": 1,
