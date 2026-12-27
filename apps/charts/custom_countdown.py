@@ -80,10 +80,10 @@ def countdown_for_show(show, start, end, limit, counts, *, bonuses=None, station
     config = show.custom_countdown
     if show.kind != "year_end" or not config or config.get("period_start") != start.isoformat():
         return None
-    if (show.station == "classic_263" and show.code == "CT50"
+    if (show.station == "classic_263" and show.code in {"CT50", "CLG50"}
             and config.get("score_basis") == "broadcast" and config.get("broadcast_rows")):
         return {"score_basis": "broadcast", "rows": config["broadcast_rows"][:limit],
-                "score_label": "Countdown score", "missing": [], "multiplier": 1,
+                "score_label": "Votes", "show_name": show.name, "missing": [], "multiplier": 1,
                 "pins": [], "pinned_count": 0}
     from apps.charts.show_rankings import ranked_songs
     # Use the same aliased counts and adjustments as the ordinary chart; never mutate votes.
